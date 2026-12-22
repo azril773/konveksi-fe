@@ -1,0 +1,199 @@
+@import "tailwindcss";
+
+:root {
+  --loufie-canvas: #f6f6f3;
+  --loufie-paper: #ffffff;
+  --loufie-paper-deep: #f0efeb;
+  --loufie-ink: #252421;
+  --loufie-muted: #6f6d67;
+  --loufie-wine: #722f3e;
+  --loufie-wine-deep: #55222e;
+  --loufie-sage: #52644d;
+  --loufie-gold: #8a6840;
+  --loufie-line: #ddddd8;
+  color: var(--loufie-ink);
+  background: var(--loufie-canvas);
+  font-synthesis: none;
+}
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  html {
+    background: var(--loufie-canvas);
+  }
+
+  body {
+    min-width: 320px;
+    min-height: 100vh;
+    margin: 0;
+    background: var(--loufie-canvas);
+    color: var(--loufie-ink);
+    font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button,
+  input,
+  select {
+    font: inherit;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  ::selection {
+    color: white;
+    background: var(--loufie-wine);
+  }
+
+  :focus-visible {
+    outline: 3px solid rgba(123, 48, 64, 0.25);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .font-display {
+    font-family: inherit;
+  }
+
+  .app-canvas {
+    min-height: 100vh;
+    background: var(--loufie-canvas);
+  }
+
+  .surface-card {
+    border: 1px solid var(--loufie-line);
+    border-radius: 0.625rem;
+    background: var(--loufie-paper);
+  }
+
+  .surface-card:hover {
+    border-color: var(--loufie-line);
+  }
+
+  .control-field {
+    width: 100%;
+    min-height: 2.5rem;
+    border: 1px solid #cfcec8;
+    border-radius: 0.4375rem;
+    background: white;
+    padding: 0.55rem 0.7rem;
+    color: var(--loufie-ink);
+    font-size: 0.875rem;
+    outline: none;
+    transition: border-color 120ms ease, box-shadow 120ms ease;
+  }
+
+  .control-field:hover {
+    border-color: #aaa8a1;
+  }
+
+  .control-field:focus {
+    border-color: var(--loufie-wine);
+    background: white;
+    box-shadow: 0 0 0 3px rgba(114, 47, 62, 0.1);
+  }
+
+  .control-field:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+
+  .page-enter {
+    animation: none;
+  }
+
+  .reveal-item {
+    animation: none;
+  }
+
+  .flow-rail {
+    scrollbar-width: none;
+  }
+
+  .flow-rail::-webkit-scrollbar {
+    display: none;
+  }
+
+  .app-content .bg-stone-50 {
+    background-color: #f8f8f6;
+  }
+
+  .app-content .border-stone-200,
+  .app-content .border-stone-100 {
+    border-color: var(--loufie-line);
+  }
+
+  .app-content table thead {
+    color: var(--loufie-muted);
+    background: #f6f6f3;
+  }
+
+  .app-content table th {
+    padding: 0.65rem 0.75rem;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-transform: none;
+  }
+
+  .app-content table td {
+    padding: 0.7rem 0.75rem;
+  }
+
+  .app-content table tbody tr {
+    transition: background-color 100ms ease;
+  }
+
+  .app-content table tbody tr:hover {
+    background: #fafaf8;
+  }
+
+  .app-content .rounded-2xl {
+    border-radius: 0.5rem;
+  }
+
+  .app-content .rounded-xl {
+    border-radius: 0.4375rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+  body {
+    background: #ffffff !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-area {
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+}
