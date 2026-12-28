@@ -11,6 +11,7 @@ export function ProductionView() {
   const [tailors, setTailors] = useState<Tailor[]>([]);
   const [batches, setBatches] = useState<CuttingBatch[]>([]);
   const [finishedItems, setFinishedItems] = useState<InventoryItem[]>([]);
+  const [wageApiReady, setWageApiReady] = useState<boolean | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
@@ -29,9 +30,10 @@ export function ProductionView() {
         api<ApiData<ProductionTarget[]>>('/production-targets'),
         api<ApiData<Tailor[]>>('/tailors'),
         api<ApiData<CuttingBatch[]>>('/cutting-batches'),
-        api<ApiData<InventoryItem[]>>('/items?type=FINISHED_GOOD'),
+        api<ApiData<InventoryItem[]> & { wageRatesSupported?: boolean }>('/items?type=FINISHED_GOOD'),
       ]);
       setTargets(targetResult.data); setTailors(tailorResult.data); setBatches(batchResult.data);
+      setWageApiReady(itemResult.wageRatesSupported === true);
       setFinishedItems(itemResult.data.map((item) => ({
         ...item,
         wage_rates: Array.isArray(item.wage_rates) ? item.wage_rates : [],
@@ -96,6 +98,7 @@ export function ProductionView() {
     <>
       <PageHeader title="Cuttingan & Penjahit" description="Berikan cuttingan ke penjahit. Barang jadi baru masuk stok ketika hasil jahitan diterima, termasuk penerimaan bertahap." />
       {error && <ErrorBanner message={error} />}{message && <SuccessBanner message={message} />}
+      {wageApiReady === false && <ErrorBanner message="Backend yang sedang berjalan belum menyediakan tarif upah. Restart backend dari kode terbaru setelah migration." />}
       <Panel title="Berikan cuttingan ke penjahit">
         <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Dropdown required searchable label="Cuttingan yang diberikan" value={form.bundleId} onValueChange={selectBundle} placeholder="Pilih cuttingan" options={availableBundles.map((bundle) => ({ value: String(bundle.id), label: `Cuttingan #${bundle.id} · ${bundle.itemName}`, description: `${bundle.sku} · tersedia ${bundle.quantityAvailable} pcs` }))} />
@@ -118,7 +121,7 @@ export function ProductionView() {
           <DatePicker required label="Tanggal diberikan" value={form.assignedAt} onValueChange={(assignedAt) => setForm({ ...form, assignedAt })} />
           <DatePicker label="Target selesai" value={form.deadline} onValueChange={(deadline) => setForm({ ...form, deadline })} min={form.assignedAt} />
           <Field label="Catatan"><Input value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} /></Field>
-          <div className="lg:col-span-4"><Button disabled={saving || !form.wageRateId}>Buat target</Button></div>
+          <div className="lg:col-span-4"><Button disabled={saving || wageApiReady !== true || !form.wageRateId}>Buat target</Button></div>
         </form>
       </Panel>
 

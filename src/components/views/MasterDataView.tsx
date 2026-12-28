@@ -38,12 +38,14 @@ export function MasterDataView() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
+  const [wageApiReady, setWageApiReady] = useState<boolean | null>(null);
   const [tailor, setTailor] = useState({ name: '', phone: '', address: '' });
   const [model, setModel] = useState({ name: '', category: '' });
   const [rawMaterial, setRawMaterial] = useState(emptyRawMaterial);
   const [tailorGood, setTailorGood] = useState(emptyTailorGood);
   const [finishedGood, setFinishedGood] = useState<FinishedGoodDraft>(emptyFinishedGood());
   const [editingFinishedGood, setEditingFinishedGood] = useState<(FinishedGoodDraft & { id: number; sku: string; active: boolean }) | null>(null);
+  const [editingWageRates, setEditingWageRates] = useState<{ id: number; name: string; rates: PriceDraft[] } | null>(null);
 
   async function load() {
     setError('');
@@ -51,10 +53,11 @@ export function MasterDataView() {
       const [tailorResult, modelResult, itemResult] = await Promise.all([
         api<ApiData<Tailor[]>>('/tailors'),
         api<ApiData<ProductModel[]>>('/product-models'),
-        api<ApiData<InventoryItem[]>>('/items'),
+        api<ApiData<InventoryItem[]> & { wageRatesSupported?: boolean }>('/items'),
       ]);
       setTailors(tailorResult.data);
       setModels(modelResult.data);
+      setWageApiReady(itemResult.wageRatesSupported === true);
       setItems(itemResult.data.map((item) => ({
         ...item,
         wage_rates: Array.isArray(item.wage_rates) ? item.wage_rates : [],
@@ -108,6 +111,14 @@ export function MasterDataView() {
 
   function submitFinishedGood(event: FormEvent) {
     event.preventDefault();
+    if (wageApiReady !== true) {
+      setError('Backend belum memuat fitur tarif upah. Jalankan backend dari kode terbaru setelah migration.');
+      return;
+    }
+    if (!validWageRateAmounts(finishedGood.wageRates)) {
+      setError('Isi setiap tarif upah dengan nominal lebih dari Rp0.');
+      return;
+    }
     void save('/items', {
       itemType: 'FINISHED_GOOD',
       ...finishedGood,
@@ -138,11 +149,10 @@ export function MasterDataView() {
           salePrice: 0,
           active: editingFinishedGood.active,
           prices: editingFinishedGood.prices.map((price) => ({ ...price, amount: Number(price.amount) })),
-          wageRates: editingFinishedGood.wageRates.map((rate) => ({ ...rate, amount: Number(rate.amount) })),
         },
       });
       setEditingFinishedGood(null);
-      setMessage('Barang jadi, harga jual, dan tarif upah berhasil diperbarui. Transaksi dan target lama tetap memakai snapshot sebelumnya.');
+      setMessage('Barang jadi dan harga jual berhasil diperbarui. Transaksi lama tetap memakai snapshot sebelumnya.');
       await load();
     } catch (requestError) {
       setError(errorMessage(requestError));
@@ -152,6 +162,7 @@ export function MasterDataView() {
   }
 
   function editFinishedGood(item: InventoryItem) {
+    setError('');
     setEditingFinishedGood({
       id: item.id,
       active: item.active,
@@ -161,9 +172,41 @@ export function MasterDataView() {
       color: item.color || '',
       size: item.size || '',
       manualHpp: String(item.manual_hpp),
-      prices: item.prices.map(priceToDraft),
+      prices: item.prices.length ? item.prices.map(priceToDraft) : [emptyPrice()],
       wageRates: item.wage_rates.length ? item.wage_rates.map(priceToDraft) : [emptyWageRate()],
     });
+  }
+
+  function editWageRates(item: InventoryItem) {
+    setError('');
+    setEditingWageRates({
+      id: item.id,
+      name: item.name,
+      rates: item.wage_rates.length ? item.wage_rates.map(priceToDraft) : [emptyWageRate()],
+    });
+  }
+
+  async function updateWageRates(event: FormEvent) {
+    event.preventDefault();
+    if (!editingWageRates) return;
+    if (!validWageRateAmounts(editingWageRates.rates)) {
+      setError('Isi setiap tarif upah dengan nominal lebih dari Rp0.');
+      return;
+    }
+    setSaving(true); setError(''); setMessage('');
+    try {
+      await api(`/items/${editingWageRates.id}/wage-rates`, {
+        method: 'PATCH',
+        body: { rates: editingWageRates.rates.map((rate) => ({ ...rate, amount: Number(rate.amount) })) },
+      });
+      setEditingWageRates(null);
+      setMessage('Tarif upah tersimpan. Target lama tetap memakai nominal sebelumnya.');
+      await load();
+    } catch (requestError) {
+      setError(errorMessage(requestError));
+    } finally {
+      setSaving(false);
+    }
   }
 
   function submitTailor(event: FormEvent) {
@@ -203,7 +246,8 @@ export function MasterDataView() {
                 {itemType === 'TAILOR_GOOD' && <div className="text-xs text-[#8b8881]">Jual {rupiah(entry.sale_price)}</div>}
                 {itemType === 'FINISHED_GOOD' && <>
                   <div className="text-xs text-[#8b8881]">HPP {rupiah(entry.manual_hpp)} · {entry.prices.length} harga jual · {entry.wage_rates.length} tarif upah</div>
-                  <button type="button" onClick={() => editFinishedGood(entry)} className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-[#722f3e] hover:underline"><Pencil size={12} />Kelola</button>
+                  <div className="text-xs text-[#8b8881]">{entry.wage_rates.length ? `Upah default ${rupiah(entry.wage_rates.find((rate) => rate.isDefault)?.amount || 0)}/pcs` : 'Upah belum diatur'}</div>
+                  <div className="mt-1 flex justify-end gap-3"><button type="button" onClick={() => editFinishedGood(entry)} className="inline-flex items-center gap-1 text-xs font-semibold text-[#722f3e] hover:underline"><Pencil size={12} />Kelola barang</button><button type="button" disabled={wageApiReady !== true} onClick={() => editWageRates(entry)} className="inline-flex items-center gap-1 text-xs font-semibold text-[#722f3e] hover:underline disabled:cursor-not-allowed disabled:opacity-40"><Pencil size={12} />Kelola upah</button></div>
                 </>}
               </div>
             </div>
@@ -218,6 +262,7 @@ export function MasterDataView() {
       <PageHeader title="Data Master" description="Setiap jenis barang memiliki form sendiri agar data yang dicatat tetap relevan." />
       {error && <ErrorBanner message={error} />}
       {message && <SuccessBanner message={message} />}
+      {wageApiReady === false && <ErrorBanner message="Backend yang sedang berjalan belum menyediakan tarif upah. Restart backend dari kode terbaru setelah migration agar tarif bisa disimpan." />}
 
       <div className="mb-5 flex gap-5 overflow-x-auto border-b border-[#d8d7d1]">
         {tabs.map(({ key, label, count, icon: Icon, note }) => (
@@ -275,9 +320,9 @@ export function MasterDataView() {
                 <Field label="Warna"><Input value={finishedGood.color} onChange={(event) => setFinishedGood({ ...finishedGood, color: event.target.value })} placeholder="Opsional" /></Field>
                 <Field label="Ukuran"><Input value={finishedGood.size} onChange={(event) => setFinishedGood({ ...finishedGood, size: event.target.value })} placeholder="Opsional" /></Field>
                 <Field label="HPP acuan" hint="Referensi margin, bukan perhitungan otomatis."><RupiahInput required value={finishedGood.manualHpp} onValueChange={(manualHpp) => setFinishedGood({ ...finishedGood, manualHpp })} /></Field>
-                <div className="sm:col-span-2"><PriceFields prices={finishedGood.prices} onChange={(prices) => setFinishedGood({ ...finishedGood, prices })} /></div>
                 <div className="sm:col-span-2"><PriceFields kind="wage" prices={finishedGood.wageRates} onChange={(wageRates) => setFinishedGood({ ...finishedGood, wageRates })} /></div>
-                <div className="sm:col-span-2"><Button disabled={saving}>Simpan barang jadi</Button></div>
+                <div className="sm:col-span-2"><PriceFields prices={finishedGood.prices} onChange={(prices) => setFinishedGood({ ...finishedGood, prices })} /></div>
+                <div className="sm:col-span-2"><Button disabled={saving || wageApiReady !== true}>Simpan barang jadi</Button></div>
               </form>
             </Panel>
             {itemList(finishedGoods, 'FINISHED_GOOD')}
@@ -330,6 +375,7 @@ export function MasterDataView() {
       <Modal open={Boolean(editingFinishedGood)} title="Kelola barang jadi" description="Perubahan berlaku untuk transaksi berikutnya. Snapshot pada transaksi lama tidak berubah." onClose={() => setEditingFinishedGood(null)}>
         {editingFinishedGood && (
           <form onSubmit={updateFinishedGood} className="grid max-h-[70vh] gap-4 overflow-y-auto pr-1 sm:grid-cols-2">
+            {error && <div className="sm:col-span-2"><ErrorBanner message={error} /></div>}
             <Field label="SKU sistem"><Input value={editingFinishedGood.sku} disabled readOnly /></Field>
             <Field label="Nama produk"><Input required value={editingFinishedGood.name} onChange={(event) => setEditingFinishedGood({ ...editingFinishedGood, name: event.target.value })} /></Field>
             <Dropdown required searchable label="Model produk" value={editingFinishedGood.productModelId} onValueChange={(productModelId) => setEditingFinishedGood({ ...editingFinishedGood, productModelId })} placeholder="Pilih model" options={models.map((entry) => ({ value: String(entry.id), label: entry.name, description: entry.category || 'Tanpa kategori' }))} />
@@ -337,10 +383,17 @@ export function MasterDataView() {
             <Field label="Ukuran"><Input value={editingFinishedGood.size} onChange={(event) => setEditingFinishedGood({ ...editingFinishedGood, size: event.target.value })} /></Field>
             <Field label="HPP acuan"><RupiahInput required value={editingFinishedGood.manualHpp} onValueChange={(manualHpp) => setEditingFinishedGood({ ...editingFinishedGood, manualHpp })} /></Field>
             <div className="sm:col-span-2"><PriceFields prices={editingFinishedGood.prices} onChange={(prices) => setEditingFinishedGood({ ...editingFinishedGood, prices })} /></div>
-            <div className="sm:col-span-2"><PriceFields kind="wage" prices={editingFinishedGood.wageRates} onChange={(wageRates) => setEditingFinishedGood({ ...editingFinishedGood, wageRates })} /></div>
             <div className="flex justify-end gap-2 border-t border-[#e5e5e0] pt-4 sm:col-span-2"><Button type="button" variant="light" onClick={() => setEditingFinishedGood(null)}>Batal</Button><Button disabled={saving}>{saving ? 'Menyimpan…' : 'Simpan perubahan'}</Button></div>
           </form>
         )}
+      </Modal>
+
+      <Modal open={Boolean(editingWageRates)} title={`Kelola tarif upah · ${editingWageRates?.name || ''}`} description="Tarif yang dipilih saat membuat target akan tersimpan pada target tersebut." onClose={() => setEditingWageRates(null)}>
+        {editingWageRates && <form onSubmit={updateWageRates} className="max-h-[70vh] space-y-4 overflow-y-auto pr-1">
+          {error && <ErrorBanner message={error} />}
+          <PriceFields kind="wage" prices={editingWageRates.rates} onChange={(rates) => setEditingWageRates({ ...editingWageRates, rates })} />
+          <div className="flex justify-end gap-2 border-t border-[#e5e5e0] pt-4"><Button type="button" variant="light" onClick={() => setEditingWageRates(null)}>Batal</Button><Button disabled={saving}>{saving ? 'Menyimpan…' : 'Simpan tarif upah'}</Button></div>
+        </form>}
       </Modal>
     </>
   );
@@ -348,6 +401,13 @@ export function MasterDataView() {
 
 function priceToDraft(price: ItemPrice): PriceDraft {
   return { name: price.name, amount: String(price.amount), isDefault: price.isDefault };
+}
+
+function validWageRateAmounts(rates: PriceDraft[]): boolean {
+  return rates.length > 0 && rates.every((rate) => {
+    const amount = Number(rate.amount);
+    return rate.amount !== '' && Number.isSafeInteger(amount) && amount > 0;
+  });
 }
 
 function PriceFields({ prices, onChange, kind = 'sale' }: { prices: PriceDraft[]; onChange: (prices: PriceDraft[]) => void; kind?: 'sale' | 'wage' }) {
