@@ -24,7 +24,7 @@ import { InventoryView } from './components/views/InventoryView';
 import { MasterDataView } from './components/views/MasterDataView';
 import { ProductionView } from './components/views/ProductionView';
 import { RetailSalesView } from './components/views/RetailSalesView';
-import { ReportsView } from './components/views/ReportsView';
+import { ReportsView, reportPaths } from './components/views/ReportsView';
 import { TailorFinanceView } from './components/views/TailorFinanceView';
 import { api } from './lib/api';
 import type { User } from './types/api';
@@ -80,11 +80,35 @@ const workflow: Array<{ id: string; key: ViewKey; label: string; icon: typeof La
   { id: 'finished-stock', key: 'sales', label: 'Stok jadi & jual', icon: Shirt },
 ];
 const navigationItems = navigation.flatMap((group) => group.items);
+const viewPaths: Record<ViewKey, string> = {
+  dashboard: '/dashboard',
+  inventory: '/persediaan',
+  cutting: '/cutting',
+  production: '/target-penjahit',
+  finance: '/kasbon-upah',
+  sales: '/penjualan-ecer',
+  reports: reportPaths.sales,
+  master: '/data-master',
+};
+
+function viewFromPath(pathname: string): ViewKey {
+  const path = pathname.replace(/\/+$/, '') || '/';
+  if (path === '/laporan' || Object.values(reportPaths).includes(path)) return 'reports';
+  return (Object.keys(viewPaths) as ViewKey[]).find((key) => viewPaths[key] === path) || 'dashboard';
+}
+
+function canonicalPath(pathname: string): string {
+  const path = pathname.replace(/\/+$/, '') || '/';
+  if (path === '/laporan') return reportPaths.sales;
+  if (Object.values(reportPaths).includes(path)) return path;
+  return viewPaths[viewFromPath(path)];
+}
 
 export function App() {
   const [user, setUser] = useState<User | null>(null);
   const [checking, setChecking] = useState(true);
-  const [view, setView] = useState<ViewKey>('dashboard');
+  const [path, setPath] = useState(() => canonicalPath(window.location.pathname));
+  const view = viewFromPath(path);
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
@@ -100,18 +124,45 @@ export function App() {
     return () => window.removeEventListener('loufie:unauthorized', unauthorized);
   }, []);
 
+  useEffect(() => {
+    const currentPath = canonicalPath(window.location.pathname);
+    if (window.location.pathname !== currentPath) {
+      window.history.replaceState(null, '', currentPath);
+    }
+    const syncPath = () => {
+      setPath(canonicalPath(window.location.pathname));
+      setMenuOpen(false);
+    };
+    window.addEventListener('popstate', syncPath);
+    return () => window.removeEventListener('popstate', syncPath);
+  }, []);
+
   async function logout() {
     try {
       await api('/auth/logout', { method: 'POST' });
     } finally {
       setUser(null);
-      setView('dashboard');
+      selectView('dashboard', true);
     }
   }
 
-  function selectView(key: ViewKey) {
-    setView(key);
+  function selectView(key: ViewKey, replace = false) {
+    navigatePath(viewPaths[key], replace);
+  }
+
+  function navigatePath(nextPath: string, replace = false) {
+    if (window.location.pathname !== nextPath) {
+      if (replace) window.history.replaceState(null, '', nextPath);
+      else window.history.pushState(null, '', nextPath);
+    }
+    setPath(nextPath);
     setMenuOpen(false);
+  }
+
+  function followLink(event: React.MouseEvent<HTMLAnchorElement>, key: ViewKey) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    selectView(key);
   }
 
   if (checking) {
@@ -133,7 +184,7 @@ export function App() {
     production: <ProductionView />,
     finance: <TailorFinanceView />,
     sales: <RetailSalesView />,
-    reports: <ReportsView />,
+    reports: <ReportsView path={path} onNavigate={navigatePath} />,
   }[view];
   const currentPage = navigationItems.find((item) => item.key === view);
   const currentDate = new Intl.DateTimeFormat('id-ID', {
@@ -145,7 +196,7 @@ export function App() {
 
   return (
     <div className="app-canvas min-h-screen text-[#252421]">
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-[#ddddd8] bg-white px-4 lg:hidden">
+      <header className="no-print sticky top-0 z-30 flex h-14 items-center justify-between border-b border-[#ddddd8] bg-white px-4 lg:hidden">
         <LoufieLogo compact />
         <button aria-label="Buka navigasi" onClick={() => setMenuOpen((open) => !open)} className="rounded-md border border-[#d5d4cf] bg-white p-2 text-[#45433f] hover:bg-[#f3f3f0]">
           {menuOpen ? <X size={18} /> : <Menu size={18} />}
@@ -154,7 +205,7 @@ export function App() {
 
       {menuOpen && <button aria-label="Tutup menu" onClick={() => setMenuOpen(false)} className="fixed inset-0 z-30 bg-black/35 lg:hidden" />}
 
-      <aside className={`fixed inset-y-0 left-0 z-40 flex w-[15.5rem] flex-col overflow-y-auto border-r border-[#ddddd8] bg-white px-3 py-4 transition-transform duration-200 lg:translate-x-0 ${menuOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+      <aside className={`no-print fixed inset-y-0 left-0 z-40 flex w-[15.5rem] flex-col overflow-y-auto border-r border-[#ddddd8] bg-white px-3 py-4 transition-transform duration-200 lg:translate-x-0 ${menuOpen ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="mb-6 px-2">
           <LoufieLogo compact />
           <p className="mt-3 border-t border-[#ecece8] pt-3 text-xs leading-5 text-[#77746e]">Operasional konveksi</p>
@@ -165,10 +216,10 @@ export function App() {
               <p className="mb-1.5 px-2 text-[11px] font-medium text-[#96938c]">{group.group}</p>
               <div className="space-y-0.5">
                 {group.items.map(({ key, label, icon: Icon }) => (
-                  <button key={key} onClick={() => selectView(key)} className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm transition-colors ${view === key ? 'bg-[#f3e8eb] font-semibold text-[#622a37]' : 'text-[#55534e] hover:bg-[#f4f4f1] hover:text-[#252421]'}`}>
+                  <a key={key} href={viewPaths[key]} onClick={(event) => followLink(event, key)} aria-current={view === key ? 'page' : undefined} className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm transition-colors ${view === key ? 'bg-[#f3e8eb] font-semibold text-[#622a37]' : 'text-[#55534e] hover:bg-[#f4f4f1] hover:text-[#252421]'}`}>
                     <Icon size={16} className={view === key ? 'text-[#722f3e]' : 'text-[#85827b]'} />
                     <span className="flex-1">{label}</span>
-                  </button>
+                  </a>
                 ))}
               </div>
             </div>
@@ -187,23 +238,23 @@ export function App() {
         </div>
       </aside>
 
-      <main className="min-h-screen px-4 pb-10 pt-5 sm:px-6 lg:ml-[15.5rem] lg:px-8 lg:pt-0">
+      <main className="print-main min-h-screen px-4 pb-10 pt-5 sm:px-6 lg:ml-[15.5rem] lg:px-8 lg:pt-0">
         <div className="mx-auto max-w-[82rem]">
-          <div className="hidden h-14 items-center justify-between border-b border-[#ddddd8] lg:flex">
+          <div className="no-print hidden h-14 items-center justify-between border-b border-[#ddddd8] lg:flex">
             <div className="flex items-center gap-2 text-xs text-[#77746e]"><span>Loufie Collection</span><ChevronRight size={13} /><span className="font-medium text-[#34332f]">{currentPage?.label}</span></div>
             <div className="flex items-center gap-2 text-xs capitalize text-[#77746e]"><CalendarDays size={14} />{currentDate}</div>
           </div>
 
-          <div className="flow-rail -mx-4 mb-6 overflow-x-auto border-b border-[#ddddd8] px-4 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0">
+          <div className="no-print flow-rail -mx-4 mb-6 overflow-x-auto border-b border-[#ddddd8] px-4 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0">
             <div className="flex min-w-max items-center">
               <span className="mr-4 py-3 text-[11px] font-medium text-[#96938c]">Alur barang</span>
               {workflow.map((item, index) => {
                 const active = view === item.key;
                 return (
                   <div key={item.id} className="flex items-center">
-                    <button onClick={() => selectView(item.key)} className={`border-b-2 px-2.5 py-3 text-xs transition-colors ${active ? 'border-[#722f3e] font-semibold text-[#722f3e]' : 'border-transparent text-[#77746e] hover:text-[#252421]'}`}>
+                    <a href={viewPaths[item.key]} onClick={(event) => followLink(event, item.key)} aria-current={active ? 'page' : undefined} className={`border-b-2 px-2.5 py-3 text-xs transition-colors ${active ? 'border-[#722f3e] font-semibold text-[#722f3e]' : 'border-transparent text-[#77746e] hover:text-[#252421]'}`}>
                       <span className="mr-1.5 text-[#aaa7a0]">{index + 1}.</span>{item.label}
-                    </button>
+                    </a>
                     {index < workflow.length - 1 && <ChevronRight size={12} className="text-[#c4c2bc]" />}
                   </div>
                 );

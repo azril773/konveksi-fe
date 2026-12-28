@@ -14,6 +14,10 @@ Default API adalah `http://localhost:8000/api`. Ubah `VITE_API_BASE_URL` di `.en
 
 Buka `http://localhost:5173`, lalu login dengan akun Admin yang dibuat melalui `npm run db:seed-admin` di backend.
 
+Setiap menu sidebar memiliki path sendiri, misalnya `/persediaan`, `/penjualan-ecer`, dan `/laporan`. Path dapat dibuka langsung atau di-refresh. Jika frontend nanti disajikan oleh server selain Vite, atur fallback path aplikasi ke `index.html`.
+
+Tab laporan juga memiliki path, misalnya `/laporan/stok-masuk` dan `/laporan/cutting`. Tombol **Cetak / simpan PDF** membuka dialog cetak browser; pilih tujuan “Save as PDF” untuk menyimpan laporan.
+
 ## Build
 
 ```bash

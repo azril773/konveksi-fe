@@ -1,14 +1,24 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Download, RefreshCw } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Printer, RefreshCw } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
 import { dateTime, number, rupiah, shortDate, today } from '../../lib/format';
 import type { ApiData, InventoryItem, Tailor } from '../../types/api';
 import { DatePicker } from '../DatePicker';
 import { Dropdown } from '../Dropdown';
+import { LoufieLogo } from '../LoufieLogo';
 import { Button, Empty, ErrorBanner, PageHeader, Panel, Status } from '../ui';
 
-type ReportTab = 'sales' | 'purchases' | 'cutting' | 'production' | 'tailor-finance' | 'stock';
+export type ReportTab = 'sales' | 'purchases' | 'cutting' | 'production' | 'tailor-finance' | 'stock';
 type Row = Record<string, unknown>;
+
+export const reportPaths: Record<ReportTab, string> = {
+  sales: '/laporan/penjualan',
+  purchases: '/laporan/stok-masuk',
+  cutting: '/laporan/cutting',
+  production: '/laporan/target-penjahit',
+  'tailor-finance': '/laporan/upah-kasbon',
+  stock: '/laporan/stok',
+};
 
 interface ReportPayload {
   range: { from: string; to: string };
@@ -22,7 +32,6 @@ interface Column {
   label: string;
   align?: 'right';
   render: (row: Row, key: string) => React.ReactNode;
-  csv?: (row: Row) => string | number;
 }
 
 const tabs: Array<{ key: ReportTab; label: string }> = [
@@ -34,11 +43,13 @@ const tabs: Array<{ key: ReportTab; label: string }> = [
   { key: 'stock', label: 'Posisi & mutasi stok' },
 ];
 
-export function ReportsView() {
+export function ReportsView({ path, onNavigate }: { path: string; onNavigate: (path: string) => void }) {
   const current = today();
-  const [activeTab, setActiveTab] = useState<ReportTab>('sales');
+  const activeTab = (Object.keys(reportPaths) as ReportTab[]).find((tab) => reportPaths[tab] === path) || 'sales';
   const [filters, setFilters] = useState({ from: `${current.slice(0, 7)}-01`, to: current, itemId: '', tailorId: '', status: '', paymentMethod: '' });
-  const [data, setData] = useState<ReportPayload | null>(null);
+  const [report, setReport] = useState<{ tab: ReportTab; payload: ReportPayload } | null>(null);
+  const data = report?.tab === activeTab ? report.payload : null;
+  const requestSequence = useRef(0);
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [tailors, setTailors] = useState<Tailor[]>([]);
   const [error, setError] = useState('');
@@ -60,7 +71,9 @@ export function ReportsView() {
   }, [activeTab]);
 
   async function load(tab = activeTab, nextFilters = filters) {
+    const requestId = ++requestSequence.current;
     setLoading(true); setError('');
+    setReport(null);
     const search = new URLSearchParams({ from: nextFilters.from, to: nextFilters.to });
     if (nextFilters.itemId) search.set('itemId', nextFilters.itemId);
     if (nextFilters.tailorId) search.set('tailorId', nextFilters.tailorId);
@@ -68,12 +81,11 @@ export function ReportsView() {
     if (nextFilters.paymentMethod) search.set('paymentMethod', nextFilters.paymentMethod);
     try {
       const result = await api<ApiData<ReportPayload>>(`/reports/${tab}?${search}`);
-      setData(result.data);
+      if (requestId === requestSequence.current) setReport({ tab, payload: result.data });
     } catch (requestError) {
-      setError(errorMessage(requestError));
-      setData(null);
+      if (requestId === requestSequence.current) setError(errorMessage(requestError));
     } finally {
-      setLoading(false);
+      if (requestId === requestSequence.current) setLoading(false);
     }
   }
 
@@ -91,29 +103,24 @@ export function ReportsView() {
     ? [{ value: '', label: 'Semua status' }, { value: 'OPEN', label: 'Berjalan' }, { value: 'COMPLETED', label: 'Selesai' }, { value: 'CLOSED', label: 'Ditutup' }, { value: 'REVERSED', label: 'Dibatalkan' }]
     : [{ value: '', label: 'Semua status' }, { value: 'POSTED', label: 'Tercatat' }, { value: 'REVERSED', label: 'Dibatalkan' }, { value: 'REVERSAL', label: 'Dokumen koreksi' }];
 
-  function exportCsv() {
-    if (!data?.rows.length) return;
-    const header = columns.map((column) => column.label);
-    const body = data.rows.map((row) => columns.map((column) => csvCell(column.csv ? column.csv(row) : plainValue(row[column.key]))));
-    const csv = `\uFEFF${[header.map(csvCell), ...body].map((line) => line.join(',')).join('\r\n')}`;
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `laporan-${activeTab}-${filters.from}-${filters.to}.csv`;
-    anchor.click();
-    URL.revokeObjectURL(url);
-  }
-
   return (
-    <>
-      <PageHeader title="Laporan Operasional" description="Ringkasan internal untuk memantau alur barang dan uang. Angka margin adalah estimasi dari HPP manual, bukan laba bersih akuntansi." action={<Button variant="light" disabled={!data?.rows.length} onClick={exportCsv}><Download size={14} className="mr-1.5 inline" />Ekspor CSV</Button>} />
-      {error && <ErrorBanner message={error} />}
+    <div className="report-page">
+      <div className="no-print"><PageHeader title="Laporan Operasional" description="Ringkasan internal untuk memantau alur barang dan uang. Angka margin adalah estimasi dari HPP manual, bukan laba bersih akuntansi." action={<Button variant="light" disabled={loading || !data?.rows.length} onClick={() => window.print()}><Printer size={14} className="mr-1.5 inline" />Cetak / simpan PDF</Button>} /></div>
+      <div className="report-print-heading hidden">
+        <LoufieLogo compact className="report-print-logo" />
+        <div className="report-print-title">
+          <span>Laporan operasional</span>
+          <h1>{tabs.find((tab) => tab.key === activeTab)?.label}</h1>
+          <p>Periode {data?.range.from || filters.from} s.d. {data?.range.to || filters.to}</p>
+        </div>
+      </div>
+      {error && <div className="no-print"><ErrorBanner message={error} /></div>}
 
-      <div className="mb-5 flex gap-5 overflow-x-auto border-b border-[#d8d7d1]">
-        {tabs.map((tab) => <button key={tab.key} onClick={() => setActiveTab(tab.key)} className={`min-w-max border-b-2 px-1 py-3 text-sm font-medium ${activeTab === tab.key ? 'border-[#722f3e] text-[#722f3e]' : 'border-transparent text-[#6f6d67] hover:text-[#252421]'}`}>{tab.label}</button>)}
+      <div className="no-print mb-5 flex gap-5 overflow-x-auto border-b border-[#d8d7d1]">
+        {tabs.map((tab) => <a key={tab.key} href={reportPaths[tab.key]} onClick={(event) => { if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); onNavigate(reportPaths[tab.key]); }} aria-current={activeTab === tab.key ? 'page' : undefined} className={`min-w-max border-b-2 px-1 py-3 text-sm font-medium ${activeTab === tab.key ? 'border-[#722f3e] text-[#722f3e]' : 'border-transparent text-[#6f6d67] hover:text-[#252421]'}`}>{tab.label}</a>)}
       </div>
 
-      <Panel title="Filter laporan">
+      <div className="no-print"><Panel title="Filter laporan">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
           <DatePicker required label="Dari tanggal" value={filters.from} max={filters.to} onValueChange={(from) => setFilters({ ...filters, from })} />
           <DatePicker required label="Sampai tanggal" value={filters.to} min={filters.from} onValueChange={(to) => setFilters({ ...filters, to })} />
@@ -123,26 +130,30 @@ export function ReportsView() {
           {activeTab === 'sales' && <Dropdown label="Pembayaran" value={filters.paymentMethod} onValueChange={(paymentMethod) => setFilters({ ...filters, paymentMethod })} options={[{ value: '', label: 'Semua metode' }, { value: 'CASH', label: 'Tunai' }, { value: 'TRANSFER', label: 'Transfer' }]} />}
           <div className="flex items-end"><Button disabled={loading} onClick={() => void load()} className="w-full"><RefreshCw size={14} className={`mr-1.5 inline ${loading ? 'animate-spin' : ''}`} />Terapkan</Button></div>
         </div>
-      </Panel>
+      </Panel></div>
 
-      <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="no-print mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {summaries.map((summary) => <div key={summary.label} className="surface-card p-4"><div className="text-xs font-medium text-[#77746e]">{summary.label}</div><div className="mt-1.5 text-xl font-semibold tabular-nums text-[#34332f]">{summary.value}</div></div>)}
       </div>
 
       {activeTab === 'stock' && data?.balances && (
-        <Panel title="Posisi stok saat ini" className="mt-5">
-          <div className="grid gap-px overflow-hidden rounded-md border border-[#e5e5e0] bg-[#e5e5e0] sm:grid-cols-2 lg:grid-cols-3">
+        <Panel title="Posisi stok saat ini" className="report-stock-panel mt-5">
+          <div className="no-print grid gap-px overflow-hidden rounded-md border border-[#e5e5e0] bg-[#e5e5e0] sm:grid-cols-2 lg:grid-cols-3">
             {data.balances.map((balance) => <div key={String(balance.item_id)} className="flex items-center justify-between gap-3 bg-white px-3 py-2.5"><div className="min-w-0"><div className="truncate text-sm font-medium">{String(balance.item_name)}</div><div className="text-xs text-[#8b8881]">{String(balance.sku)}</div></div><span className="shrink-0 text-sm font-semibold tabular-nums text-[#722f3e]">{number(Number(balance.quantity))} {String(balance.base_unit)}</span></div>)}
           </div>
+          <table className="report-table report-stock-table hidden w-full text-left text-sm">
+            <thead><tr><th>SKU</th><th>Barang</th><th>Jenis</th><th className="text-right">Saldo</th></tr></thead>
+            <tbody>{data.balances.map((balance) => <tr key={String(balance.item_id)}><td>{String(balance.sku)}</td><td>{String(balance.item_name)}</td><td>{String(balance.item_type).replace(/_/g, ' ')}</td><td className="text-right tabular-nums">{number(Number(balance.quantity))} {String(balance.base_unit)}</td></tr>)}</tbody>
+          </table>
         </Panel>
       )}
 
-      <Panel title={`Detail · ${data?.rows.length || 0} baris`} className="mt-5" aside={<span className="text-xs text-[#8b8881]">Transaksi dibatalkan tetap tampil, tetapi tidak masuk ringkasan.</span>}>
+      <Panel title={`Detail · ${data?.rows.length || 0} baris`} className="report-detail-panel mt-5" aside={<span className="no-print text-xs text-[#8b8881]">Transaksi dibatalkan tetap tampil, tetapi tidak masuk ringkasan.</span>}>
         {loading ? <div className="py-10 text-center text-sm text-[#77746e]">Memuat laporan…</div> : data?.rows.length ? (
-          <div className="overflow-x-auto"><table className="w-full min-w-[980px] text-left text-sm"><thead><tr>{columns.map((column) => <th key={column.key} className={column.align === 'right' ? 'text-right' : ''}>{column.label}</th>)}</tr></thead><tbody>{data.rows.map((row, rowIndex) => <tr key={`${String(row.id)}-${rowIndex}`} className="border-b border-[#ecece8] last:border-0">{columns.map((column) => <td key={column.key} className={column.align === 'right' ? 'text-right tabular-nums' : ''}>{column.render(row, column.key)}</td>)}</tr>)}</tbody></table></div>
+          <div className="report-table-scroll overflow-x-auto"><table className="report-table w-full min-w-[980px] text-left text-sm"><thead><tr>{columns.map((column) => <th key={column.key} className={column.align === 'right' ? 'text-right' : ''}>{column.label}</th>)}</tr></thead><tbody>{data.rows.map((row, rowIndex) => <tr key={`${String(row.id)}-${rowIndex}`} className="border-b border-[#ecece8] last:border-0">{columns.map((column) => <td key={column.key} className={column.align === 'right' ? 'text-right tabular-nums' : ''}>{column.render(row, column.key)}</td>)}</tr>)}</tbody></table></div>
         ) : <Empty>Tidak ada data pada rentang dan filter ini.</Empty>}
       </Panel>
-    </>
+    </div>
   );
 }
 
@@ -187,9 +198,9 @@ function summaryCards(tab: ReportTab, summary: Record<string, unknown>): Array<{
 }
 
 function reportColumns(tab: ReportTab): Column[] {
-  const status: Column = { key: 'status', label: 'Status', render: (row) => <Status value={String(row.status)} />, csv: (row) => String(row.status) };
+  const status: Column = { key: 'status', label: 'Status', render: (row) => <Status value={String(row.status)} /> };
   if (tab === 'sales') return [
-    { key: 'created_at', label: 'Waktu', render: (row) => dateTime(String(row.created_at)), csv: (row) => dateTime(String(row.created_at)) },
+    { key: 'created_at', label: 'Waktu', render: (row) => dateTime(String(row.created_at)) },
     { key: 'sale_number', label: 'No. jual', render: text },
     { key: 'customer_name', label: 'Pelanggan', render: (row) => <><div className="font-medium">{String(row.customer_name)}</div><div className="text-xs text-[#8b8881]">{String(row.customer_phone)}</div></> },
     { key: 'item_name', label: 'Barang', render: itemCell },
@@ -201,7 +212,7 @@ function reportColumns(tab: ReportTab): Column[] {
     status,
   ];
   if (tab === 'purchases') return [
-    { key: 'created_at', label: 'Waktu', render: (row) => dateTime(String(row.created_at)), csv: (row) => dateTime(String(row.created_at)) },
+    { key: 'created_at', label: 'Waktu', render: (row) => dateTime(String(row.created_at)) },
     { key: 'entry_number', label: 'No. masuk', render: text },
     { key: 'source', label: 'Sumber', render: nullableText },
     { key: 'item_name', label: 'Barang', render: itemCell },
@@ -211,7 +222,7 @@ function reportColumns(tab: ReportTab): Column[] {
     status,
   ];
   if (tab === 'cutting') return [
-    { key: 'cutting_date', label: 'Tanggal', render: (row) => shortDate(String(row.cutting_date)), csv: (row) => String(row.cutting_date) },
+    { key: 'cutting_date', label: 'Tanggal', render: (row) => shortDate(String(row.cutting_date)) },
     { key: 'batch_number', label: 'No. cutting', render: text },
     { key: 'material_name', label: 'Bahan', render: (row) => <><div className="font-medium">{String(row.material_name)}</div><div className="text-xs text-[#8b8881]">{String(row.sku)}</div></> },
     { key: 'issued_quantity', label: 'Keluar', align: 'right', render: quantityWithUnit },
@@ -223,7 +234,7 @@ function reportColumns(tab: ReportTab): Column[] {
     status,
   ];
   if (tab === 'production') return [
-    { key: 'assigned_at', label: 'Diberikan', render: (row) => shortDate(String(row.assigned_at)), csv: (row) => String(row.assigned_at) },
+    { key: 'assigned_at', label: 'Diberikan', render: (row) => shortDate(String(row.assigned_at)) },
     { key: 'target_number', label: 'No. target', render: text },
     { key: 'tailor_name', label: 'Penjahit', render: text },
     { key: 'item_name', label: 'Barang jadi', render: itemCell },
@@ -233,23 +244,23 @@ function reportColumns(tab: ReportTab): Column[] {
     { key: 'remaining_quantity', label: 'Sisa', align: 'right', render: numeric },
     { key: 'gross_wage', label: 'Upah', align: 'right', render: money },
     { key: 'deadline', label: 'Tenggat', render: (row) => <span className={row.is_overdue ? 'font-semibold text-red-700' : ''}>{shortDate(row.deadline ? String(row.deadline) : null)}{row.is_overdue ? ' · Terlambat' : ''}</span> },
-    { key: 'receipts', label: 'Penerimaan', render: (row) => `${Array.isArray(row.receipts) ? row.receipts.length : 0} kali`, csv: (row) => Array.isArray(row.receipts) ? row.receipts.length : 0 },
+    { key: 'receipts', label: 'Penerimaan', render: (row) => `${Array.isArray(row.receipts) ? row.receipts.length : 0} kali` },
     status,
   ];
   if (tab === 'tailor-finance') return [
-    { key: 'created_at', label: 'Waktu', render: (row) => dateTime(String(row.created_at)), csv: (row) => dateTime(String(row.created_at)) },
+    { key: 'created_at', label: 'Waktu', render: (row) => dateTime(String(row.created_at)) },
     { key: 'tailor_name', label: 'Penjahit', render: text },
-    { key: 'entry_type', label: 'Jenis', render: (row) => ledgerLabel(String(row.entry_type)), csv: (row) => ledgerLabel(String(row.entry_type)) },
-    { key: 'amount_signed', label: 'Nilai', align: 'right', render: (row) => <span className={Number(row.amount_signed) < 0 ? 'text-red-700' : 'text-emerald-700'}>{rupiah(Number(row.amount_signed))}</span>, csv: (row) => Number(row.amount_signed) },
+    { key: 'entry_type', label: 'Jenis', render: (row) => ledgerLabel(String(row.entry_type)) },
+    { key: 'amount_signed', label: 'Nilai', align: 'right', render: (row) => <span className={Number(row.amount_signed) < 0 ? 'text-red-700' : 'text-emerald-700'}>{rupiah(Number(row.amount_signed))}</span> },
     { key: 'allocated_amount', label: 'Dialokasikan', align: 'right', render: money },
     { key: 'note', label: 'Catatan', render: nullableText },
     status,
   ];
   return [
-    { key: 'created_at', label: 'Waktu', render: (row) => dateTime(String(row.created_at)), csv: (row) => dateTime(String(row.created_at)) },
+    { key: 'created_at', label: 'Waktu', render: (row) => dateTime(String(row.created_at)) },
     { key: 'item_name', label: 'Barang', render: itemCell },
-    { key: 'movement_type', label: 'Jenis mutasi', render: (row) => movementLabel(String(row.movement_type)), csv: (row) => movementLabel(String(row.movement_type)) },
-    { key: 'quantity_delta', label: 'Perubahan', align: 'right', render: (row) => <span className={Number(row.quantity_delta) < 0 ? 'text-red-700' : 'text-emerald-700'}>{Number(row.quantity_delta) > 0 ? '+' : ''}{number(Number(row.quantity_delta))} {String(row.base_unit)}</span>, csv: (row) => Number(row.quantity_delta) },
+    { key: 'movement_type', label: 'Jenis mutasi', render: (row) => movementLabel(String(row.movement_type)) },
+    { key: 'quantity_delta', label: 'Perubahan', align: 'right', render: (row) => <span className={Number(row.quantity_delta) < 0 ? 'text-red-700' : 'text-emerald-700'}>{Number(row.quantity_delta) > 0 ? '+' : ''}{number(Number(row.quantity_delta))} {String(row.base_unit)}</span> },
     { key: 'reference_type', label: 'Referensi', render: (row) => `${String(row.reference_type)} #${String(row.reference_id)}` },
     { key: 'note', label: 'Catatan', render: nullableText },
     status,
@@ -295,15 +306,4 @@ function ledgerLabel(value: string): string {
 
 function movementLabel(value: string): string {
   return ({ STOCK_IN: 'Stok masuk', STOCK_IN_REVERSAL: 'Koreksi stok masuk', ADJUSTMENT: 'Penyesuaian', ADJUSTMENT_REVERSAL: 'Koreksi penyesuaian', CUTTING_CONSUMPTION: 'Dipakai cutting', CUTTING_REVERSAL: 'Koreksi cutting', PRODUCTION_RECEIPT: 'Penerimaan barang jadi', PRODUCTION_RECEIPT_REVERSAL: 'Koreksi penerimaan', TAILOR_SALE: 'Penjualan ke penjahit', TAILOR_SALE_REVERSAL: 'Koreksi penjualan penjahit', RETAIL_SALE: 'Penjualan ecer', RETAIL_SALE_REVERSAL: 'Koreksi penjualan ecer' } as Record<string, string>)[value] || value;
-}
-
-function plainValue(value: unknown): string | number {
-  if (value == null) return '';
-  if (typeof value === 'object') return JSON.stringify(value);
-  return String(value);
-}
-
-function csvCell(value: string | number): string {
-  const textValue = String(value ?? '');
-  return `"${textValue.replace(/"/g, '""')}"`;
 }

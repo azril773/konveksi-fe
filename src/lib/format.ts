@@ -10,16 +10,20 @@ export const number = new Intl.NumberFormat('id-ID', {
 
 export function shortDate(value: string | null | undefined): string {
   if (!value) return '—';
-  return new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' }).format(
-    new Date(value),
-  );
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeZone: 'Asia/Jakarta' }).format(date);
 }
 
-export function dateTime(value: string): string {
+export function dateTime(value: string | null | undefined): string {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
   return new Intl.DateTimeFormat('id-ID', {
     dateStyle: 'medium',
     timeStyle: 'short',
-  }).format(new Date(value));
+    timeZone: 'Asia/Jakarta',
+  }).format(date);
 }
 
 export function today(): string {
