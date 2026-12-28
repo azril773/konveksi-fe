@@ -8,11 +8,10 @@ import { Button, Empty, ErrorBanner, Field, Input, Modal, PageHeader, Panel, Rup
 
 type MasterTab = 'rawMaterials' | 'tailorGoods' | 'finishedGoods' | 'tailors' | 'models';
 
-const emptyRawMaterial = { sku: '', name: '', baseUnit: 'METER' as BaseUnit, color: '' };
-const emptyTailorGood = { sku: '', name: '', baseUnit: 'PCS' as BaseUnit, color: '', salePrice: '0' };
+const emptyRawMaterial = { name: '', baseUnit: 'METER' as BaseUnit, color: '' };
+const emptyTailorGood = { name: '', baseUnit: 'PCS' as BaseUnit, color: '', salePrice: '0' };
 type PriceDraft = { name: string; amount: string; isDefault: boolean };
 type FinishedGoodDraft = {
-  sku: string;
   name: string;
   productModelId: string;
   color: string;
@@ -22,7 +21,7 @@ type FinishedGoodDraft = {
 };
 
 const emptyPrice = (): PriceDraft => ({ name: 'Ecer', amount: '0', isDefault: true });
-const emptyFinishedGood = (): FinishedGoodDraft => ({ sku: '', name: '', productModelId: '', color: '', size: '', manualHpp: '0', prices: [emptyPrice()] });
+const emptyFinishedGood = (): FinishedGoodDraft => ({ name: '', productModelId: '', color: '', size: '', manualHpp: '0', prices: [emptyPrice()] });
 const unitOptions = [
   { value: 'KG', label: 'Kilogram (kg)' },
   { value: 'METER', label: 'Meter (m)' },
@@ -42,7 +41,7 @@ export function MasterDataView() {
   const [rawMaterial, setRawMaterial] = useState(emptyRawMaterial);
   const [tailorGood, setTailorGood] = useState(emptyTailorGood);
   const [finishedGood, setFinishedGood] = useState<FinishedGoodDraft>(emptyFinishedGood());
-  const [editingFinishedGood, setEditingFinishedGood] = useState<(FinishedGoodDraft & { id: number; active: boolean }) | null>(null);
+  const [editingFinishedGood, setEditingFinishedGood] = useState<(FinishedGoodDraft & { id: number; sku: string; active: boolean }) | null>(null);
 
   async function load() {
     setError('');
@@ -67,9 +66,9 @@ export function MasterDataView() {
     setError('');
     setMessage('');
     try {
-      await api(path, { method: 'POST', body });
+      const result = await api<ApiData<{ sku?: string }>>(path, { method: 'POST', body });
       reset();
-      setMessage(success);
+      setMessage(result.data.sku ? `${success} SKU: ${result.data.sku}.` : success);
       await load();
     } catch (requestError) {
       setError(errorMessage(requestError));
@@ -124,7 +123,6 @@ export function MasterDataView() {
         method: 'PATCH',
         body: {
           itemType: 'FINISHED_GOOD',
-          sku: editingFinishedGood.sku,
           name: editingFinishedGood.name,
           baseUnit: 'PCS',
           productModelId: Number(editingFinishedGood.productModelId),
@@ -230,7 +228,7 @@ export function MasterDataView() {
             <Panel title="Tambah bahan mentah">
               <p className="-mt-1 mb-4 text-xs leading-5 text-[#77746e]">Harga perolehan dicatat saat stok masuk, bukan di master barang.</p>
               <form onSubmit={submitRawMaterial} className="grid gap-4 sm:grid-cols-2">
-                <Field label="SKU"><Input required value={rawMaterial.sku} onChange={(event) => setRawMaterial({ ...rawMaterial, sku: event.target.value })} placeholder="Kode unik bahan" /></Field>
+                <p className="text-xs text-[#77746e] sm:col-span-2">SKU otomatis dengan awalan BHN akan tampil setelah disimpan.</p>
                 <Field label="Nama bahan"><Input required value={rawMaterial.name} onChange={(event) => setRawMaterial({ ...rawMaterial, name: event.target.value })} placeholder="Contoh: Kain Rayon" /></Field>
                 <Dropdown label="Satuan stok utama" value={rawMaterial.baseUnit} onValueChange={(baseUnit) => setRawMaterial({ ...rawMaterial, baseUnit: baseUnit as BaseUnit })} options={unitOptions} hint="Gunakan satu satuan dasar yang konsisten." />
                 <Field label="Warna / varian"><Input value={rawMaterial.color} onChange={(event) => setRawMaterial({ ...rawMaterial, color: event.target.value })} placeholder="Opsional" /></Field>
@@ -246,7 +244,7 @@ export function MasterDataView() {
             <Panel title="Tambah perlengkapan penjahit">
               <p className="-mt-1 mb-4 text-xs leading-5 text-[#77746e]">Harga perolehan dicatat saat stok masuk. Harga jual di bawah menjadi default dan tetap dapat diedit saat transaksi.</p>
               <form onSubmit={submitTailorGood} className="grid gap-4 sm:grid-cols-2">
-                <Field label="SKU"><Input required value={tailorGood.sku} onChange={(event) => setTailorGood({ ...tailorGood, sku: event.target.value })} placeholder="Kode unik barang" /></Field>
+                <p className="text-xs text-[#77746e] sm:col-span-2">SKU otomatis dengan awalan PRL akan tampil setelah disimpan.</p>
                 <Field label="Nama barang"><Input required value={tailorGood.name} onChange={(event) => setTailorGood({ ...tailorGood, name: event.target.value })} placeholder="Contoh: Benang Jahit" /></Field>
                 <Dropdown label="Satuan stok utama" value={tailorGood.baseUnit} onValueChange={(baseUnit) => setTailorGood({ ...tailorGood, baseUnit: baseUnit as BaseUnit })} options={unitOptions} />
                 <Field label="Warna / varian"><Input value={tailorGood.color} onChange={(event) => setTailorGood({ ...tailorGood, color: event.target.value })} placeholder="Opsional" /></Field>
@@ -263,7 +261,7 @@ export function MasterDataView() {
             <Panel title="Tambah barang jadi">
               <p className="-mt-1 mb-4 text-xs leading-5 text-[#77746e]">HPP adalah angka acuan manual. Harga jual dikelola di master dan disalin sebagai snapshot saat transaksi.</p>
               <form onSubmit={submitFinishedGood} className="grid gap-4 sm:grid-cols-2">
-                <Field label="SKU"><Input required value={finishedGood.sku} onChange={(event) => setFinishedGood({ ...finishedGood, sku: event.target.value })} placeholder="Kode unik produk" /></Field>
+                <p className="text-xs text-[#77746e] sm:col-span-2">SKU otomatis dengan awalan JDI akan tampil setelah disimpan.</p>
                 <Field label="Nama produk"><Input required value={finishedGood.name} onChange={(event) => setFinishedGood({ ...finishedGood, name: event.target.value })} placeholder="Nama yang mudah dicari" /></Field>
                 <Dropdown required searchable label="Model produk" value={finishedGood.productModelId} onValueChange={(productModelId) => setFinishedGood({ ...finishedGood, productModelId })} placeholder="Pilih model" options={models.map((entry) => ({ value: String(entry.id), label: entry.name, description: entry.category || 'Tanpa kategori' }))} />
                 <Field label="Warna"><Input value={finishedGood.color} onChange={(event) => setFinishedGood({ ...finishedGood, color: event.target.value })} placeholder="Opsional" /></Field>
@@ -323,7 +321,7 @@ export function MasterDataView() {
       <Modal open={Boolean(editingFinishedGood)} title="Kelola barang jadi" description="Perubahan berlaku untuk transaksi berikutnya. Snapshot pada transaksi lama tidak berubah." onClose={() => setEditingFinishedGood(null)}>
         {editingFinishedGood && (
           <form onSubmit={updateFinishedGood} className="grid max-h-[70vh] gap-4 overflow-y-auto pr-1 sm:grid-cols-2">
-            <Field label="SKU"><Input required value={editingFinishedGood.sku} onChange={(event) => setEditingFinishedGood({ ...editingFinishedGood, sku: event.target.value })} /></Field>
+            <Field label="SKU sistem"><Input value={editingFinishedGood.sku} disabled readOnly /></Field>
             <Field label="Nama produk"><Input required value={editingFinishedGood.name} onChange={(event) => setEditingFinishedGood({ ...editingFinishedGood, name: event.target.value })} /></Field>
             <Dropdown required searchable label="Model produk" value={editingFinishedGood.productModelId} onValueChange={(productModelId) => setEditingFinishedGood({ ...editingFinishedGood, productModelId })} placeholder="Pilih model" options={models.map((entry) => ({ value: String(entry.id), label: entry.name, description: entry.category || 'Tanpa kategori' }))} />
             <Field label="Warna"><Input value={editingFinishedGood.color} onChange={(event) => setEditingFinishedGood({ ...editingFinishedGood, color: event.target.value })} /></Field>
