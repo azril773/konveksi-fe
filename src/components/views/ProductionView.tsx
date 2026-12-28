@@ -31,7 +31,11 @@ export function ProductionView() {
         api<ApiData<CuttingBatch[]>>('/cutting-batches'),
         api<ApiData<InventoryItem[]>>('/items?type=FINISHED_GOOD'),
       ]);
-      setTargets(targetResult.data); setTailors(tailorResult.data); setBatches(batchResult.data); setFinishedItems(itemResult.data);
+      setTargets(targetResult.data); setTailors(tailorResult.data); setBatches(batchResult.data);
+      setFinishedItems(itemResult.data.map((item) => ({
+        ...item,
+        wage_rates: Array.isArray(item.wage_rates) ? item.wage_rates : [],
+      })));
     } catch (requestError) { setError(errorMessage(requestError)); }
   }
 
@@ -131,7 +135,7 @@ export function ProductionView() {
               <div className="min-w-0 flex-1">
                 <div className="mb-2 flex items-end justify-between"><div><span className="text-lg font-semibold tabular-nums text-[#34332f]">{number(target.accepted_quantity)}</span><span className="ml-1 text-sm text-[#8b8881]">/ {number(target.target_quantity)} pcs</span></div><span className="text-xs font-medium text-[#52644d]">{progress}% diterima</span></div>
                 <div className="h-1.5 overflow-hidden rounded-full bg-[#e5e5e0]"><div className="h-full rounded-full bg-[#722f3e]" style={{ width: `${progress}%` }} /></div>
-                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[#77746e]"><span>Sisa <b className="font-semibold text-[#722f3e]">{number(target.remaining_quantity)} pcs</b></span><span>Upah {target.wage_rate_name_snapshot} <b>{rupiah(Number(target.piece_rate))}/pcs</b></span><span>Ditolak <b>{target.rejected_quantity} pcs</b></span></div>
+                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[#77746e]"><span>Sisa <b className="font-semibold text-[#722f3e]">{number(target.remaining_quantity)} pcs</b></span><span>Upah {target.wage_rate_name_snapshot || 'Tarif sebelumnya'} <b>{rupiah(Number(target.piece_rate))}/pcs</b></span><span>Ditolak <b>{target.rejected_quantity} pcs</b></span></div>
               </div>
               {target.status === 'OPEN' && <div className="flex shrink-0 gap-2"><Button disabled={saving} onClick={() => receive(target)} className="py-2">Terima barang jadi</Button><Button variant="light" disabled={saving} onClick={() => close(target)} className="py-2">Tutup</Button></div>}
             </div>

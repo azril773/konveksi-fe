@@ -242,7 +242,7 @@ function reportColumns(tab: ReportTab): Column[] {
     { key: 'accepted_quantity', label: 'Diterima', align: 'right', render: numeric },
     { key: 'rejected_quantity', label: 'Ditolak', align: 'right', render: numeric },
     { key: 'remaining_quantity', label: 'Sisa', align: 'right', render: numeric },
-    { key: 'wage_rate_name_snapshot', label: 'Tarif upah', render: (row) => <>{String(row.wage_rate_name_snapshot)}<br /><span className="text-xs text-[#8b8881]">{rupiah(Number(row.piece_rate))}/pcs</span></> },
+    { key: 'wage_rate_name_snapshot', label: 'Tarif upah', render: (row) => <>{String(row.wage_rate_name_snapshot || 'Tarif sebelumnya')}<br /><span className="text-xs text-[#8b8881]">{rupiah(Number(row.piece_rate))}/pcs</span></> },
     { key: 'gross_wage', label: 'Upah', align: 'right', render: money },
     { key: 'deadline', label: 'Tenggat', render: (row) => <span className={row.is_overdue ? 'font-semibold text-red-700' : ''}>{shortDate(row.deadline ? String(row.deadline) : null)}{row.is_overdue ? ' · Terlambat' : ''}</span> },
     { key: 'receipts', label: 'Penerimaan', render: (row) => `${Array.isArray(row.receipts) ? row.receipts.length : 0} kali` },

@@ -55,7 +55,10 @@ export function MasterDataView() {
       ]);
       setTailors(tailorResult.data);
       setModels(modelResult.data);
-      setItems(itemResult.data);
+      setItems(itemResult.data.map((item) => ({
+        ...item,
+        wage_rates: Array.isArray(item.wage_rates) ? item.wage_rates : [],
+      })));
     } catch (requestError) {
       setError(errorMessage(requestError));
     }
