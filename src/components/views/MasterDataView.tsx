@@ -1,16 +1,28 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { Boxes, Layers3, PackageOpen, Shirt, UsersRound } from 'lucide-react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
+import { Boxes, Layers3, PackageOpen, Pencil, Plus, Shirt, Trash2, UsersRound } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
 import { number, rupiah } from '../../lib/format';
-import type { ApiData, BaseUnit, InventoryItem, ItemType, ProductModel, Tailor } from '../../types/api';
+import type { ApiData, BaseUnit, InventoryItem, ItemPrice, ItemType, ProductModel, Tailor } from '../../types/api';
 import { Dropdown } from '../Dropdown';
-import { Button, Empty, ErrorBanner, Field, Input, PageHeader, Panel, RupiahInput, SuccessBanner } from '../ui';
+import { Button, Empty, ErrorBanner, Field, Input, Modal, PageHeader, Panel, RupiahInput, SuccessBanner } from '../ui';
 
 type MasterTab = 'rawMaterials' | 'tailorGoods' | 'finishedGoods' | 'tailors' | 'models';
 
 const emptyRawMaterial = { sku: '', name: '', baseUnit: 'METER' as BaseUnit, color: '' };
 const emptyTailorGood = { sku: '', name: '', baseUnit: 'PCS' as BaseUnit, color: '', salePrice: '0' };
-const emptyFinishedGood = { sku: '', name: '', productModelId: '', color: '', size: '', manualHpp: '0', salePrice: '0' };
+type PriceDraft = { name: string; amount: string; isDefault: boolean };
+type FinishedGoodDraft = {
+  sku: string;
+  name: string;
+  productModelId: string;
+  color: string;
+  size: string;
+  manualHpp: string;
+  prices: PriceDraft[];
+};
+
+const emptyPrice = (): PriceDraft => ({ name: 'Ecer', amount: '0', isDefault: true });
+const emptyFinishedGood = (): FinishedGoodDraft => ({ sku: '', name: '', productModelId: '', color: '', size: '', manualHpp: '0', prices: [emptyPrice()] });
 const unitOptions = [
   { value: 'KG', label: 'Kilogram (kg)' },
   { value: 'METER', label: 'Meter (m)' },
@@ -29,7 +41,8 @@ export function MasterDataView() {
   const [model, setModel] = useState({ name: '', category: '' });
   const [rawMaterial, setRawMaterial] = useState(emptyRawMaterial);
   const [tailorGood, setTailorGood] = useState(emptyTailorGood);
-  const [finishedGood, setFinishedGood] = useState(emptyFinishedGood);
+  const [finishedGood, setFinishedGood] = useState<FinishedGoodDraft>(emptyFinishedGood());
+  const [editingFinishedGood, setEditingFinishedGood] = useState<(FinishedGoodDraft & { id: number; active: boolean }) | null>(null);
 
   async function load() {
     setError('');
@@ -97,8 +110,54 @@ export function MasterDataView() {
       baseUnit: 'PCS',
       productModelId: Number(finishedGood.productModelId),
       manualHpp: Number(finishedGood.manualHpp),
-      salePrice: Number(finishedGood.salePrice),
-    }, 'Barang jadi berhasil ditambahkan.', () => setFinishedGood(emptyFinishedGood));
+      salePrice: 0,
+      prices: finishedGood.prices.map((price) => ({ ...price, amount: Number(price.amount) })),
+    }, 'Barang jadi berhasil ditambahkan.', () => setFinishedGood(emptyFinishedGood()));
+  }
+
+  async function updateFinishedGood(event: FormEvent) {
+    event.preventDefault();
+    if (!editingFinishedGood) return;
+    setSaving(true); setError(''); setMessage('');
+    try {
+      await api(`/items/${editingFinishedGood.id}`, {
+        method: 'PATCH',
+        body: {
+          itemType: 'FINISHED_GOOD',
+          sku: editingFinishedGood.sku,
+          name: editingFinishedGood.name,
+          baseUnit: 'PCS',
+          productModelId: Number(editingFinishedGood.productModelId),
+          color: editingFinishedGood.color,
+          size: editingFinishedGood.size,
+          manualHpp: Number(editingFinishedGood.manualHpp),
+          salePrice: 0,
+          active: editingFinishedGood.active,
+          prices: editingFinishedGood.prices.map((price) => ({ ...price, amount: Number(price.amount) })),
+        },
+      });
+      setEditingFinishedGood(null);
+      setMessage('Barang jadi dan daftar harga berhasil diperbarui. Transaksi lama tetap memakai snapshot harga sebelumnya.');
+      await load();
+    } catch (requestError) {
+      setError(errorMessage(requestError));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function editFinishedGood(item: InventoryItem) {
+    setEditingFinishedGood({
+      id: item.id,
+      active: item.active,
+      sku: item.sku,
+      name: item.name,
+      productModelId: String(item.product_model_id || ''),
+      color: item.color || '',
+      size: item.size || '',
+      manualHpp: String(item.manual_hpp),
+      prices: item.prices.map(priceToDraft),
+    });
   }
 
   function submitTailor(event: FormEvent) {
@@ -136,7 +195,10 @@ export function MasterDataView() {
               <div className="shrink-0 text-right">
                 <div className="text-sm font-semibold tabular-nums text-[#722f3e]">{number(entry.quantity)} {entry.base_unit}</div>
                 {itemType === 'TAILOR_GOOD' && <div className="text-xs text-[#8b8881]">Jual {rupiah(entry.sale_price)}</div>}
-                {itemType === 'FINISHED_GOOD' && <div className="text-xs text-[#8b8881]">HPP {rupiah(entry.manual_hpp)} · Jual {rupiah(entry.sale_price)}</div>}
+                {itemType === 'FINISHED_GOOD' && <>
+                  <div className="text-xs text-[#8b8881]">HPP {rupiah(entry.manual_hpp)} · {entry.prices.length} harga</div>
+                  <button type="button" onClick={() => editFinishedGood(entry)} className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-[#722f3e] hover:underline"><Pencil size={12} />Kelola</button>
+                </>}
               </div>
             </div>
           )) : <Empty />}
@@ -199,7 +261,7 @@ export function MasterDataView() {
         {activeTab === 'finishedGoods' && (
           <div className="grid gap-5 xl:grid-cols-[1.1fr_0.9fr]">
             <Panel title="Tambah barang jadi">
-              <p className="-mt-1 mb-4 text-xs leading-5 text-[#77746e]">HPP adalah angka acuan manual. Harga jual menjadi default dan tetap dapat diedit saat penjualan.</p>
+              <p className="-mt-1 mb-4 text-xs leading-5 text-[#77746e]">HPP adalah angka acuan manual. Harga jual dikelola di master dan disalin sebagai snapshot saat transaksi.</p>
               <form onSubmit={submitFinishedGood} className="grid gap-4 sm:grid-cols-2">
                 <Field label="SKU"><Input required value={finishedGood.sku} onChange={(event) => setFinishedGood({ ...finishedGood, sku: event.target.value })} placeholder="Kode unik produk" /></Field>
                 <Field label="Nama produk"><Input required value={finishedGood.name} onChange={(event) => setFinishedGood({ ...finishedGood, name: event.target.value })} placeholder="Nama yang mudah dicari" /></Field>
@@ -207,8 +269,8 @@ export function MasterDataView() {
                 <Field label="Warna"><Input value={finishedGood.color} onChange={(event) => setFinishedGood({ ...finishedGood, color: event.target.value })} placeholder="Opsional" /></Field>
                 <Field label="Ukuran"><Input value={finishedGood.size} onChange={(event) => setFinishedGood({ ...finishedGood, size: event.target.value })} placeholder="Opsional" /></Field>
                 <Field label="HPP acuan" hint="Referensi margin, bukan perhitungan otomatis."><RupiahInput required value={finishedGood.manualHpp} onValueChange={(manualHpp) => setFinishedGood({ ...finishedGood, manualHpp })} /></Field>
-                <Field label="Harga jual default" hint="Dapat diubah saat penjualan ecer."><RupiahInput required value={finishedGood.salePrice} onValueChange={(salePrice) => setFinishedGood({ ...finishedGood, salePrice })} /></Field>
-                <div className="flex items-end"><Button disabled={saving} className="w-full">Simpan barang jadi</Button></div>
+                <div className="sm:col-span-2"><PriceFields prices={finishedGood.prices} onChange={(prices) => setFinishedGood({ ...finishedGood, prices })} /></div>
+                <div className="sm:col-span-2"><Button disabled={saving}>Simpan barang jadi</Button></div>
               </form>
             </Panel>
             {itemList(finishedGoods, 'FINISHED_GOOD')}
@@ -257,6 +319,60 @@ export function MasterDataView() {
           </div>
         )}
       </div>
+
+      <Modal open={Boolean(editingFinishedGood)} title="Kelola barang jadi" description="Perubahan berlaku untuk transaksi berikutnya. Snapshot pada transaksi lama tidak berubah." onClose={() => setEditingFinishedGood(null)}>
+        {editingFinishedGood && (
+          <form onSubmit={updateFinishedGood} className="grid max-h-[70vh] gap-4 overflow-y-auto pr-1 sm:grid-cols-2">
+            <Field label="SKU"><Input required value={editingFinishedGood.sku} onChange={(event) => setEditingFinishedGood({ ...editingFinishedGood, sku: event.target.value })} /></Field>
+            <Field label="Nama produk"><Input required value={editingFinishedGood.name} onChange={(event) => setEditingFinishedGood({ ...editingFinishedGood, name: event.target.value })} /></Field>
+            <Dropdown required searchable label="Model produk" value={editingFinishedGood.productModelId} onValueChange={(productModelId) => setEditingFinishedGood({ ...editingFinishedGood, productModelId })} placeholder="Pilih model" options={models.map((entry) => ({ value: String(entry.id), label: entry.name, description: entry.category || 'Tanpa kategori' }))} />
+            <Field label="Warna"><Input value={editingFinishedGood.color} onChange={(event) => setEditingFinishedGood({ ...editingFinishedGood, color: event.target.value })} /></Field>
+            <Field label="Ukuran"><Input value={editingFinishedGood.size} onChange={(event) => setEditingFinishedGood({ ...editingFinishedGood, size: event.target.value })} /></Field>
+            <Field label="HPP acuan"><RupiahInput required value={editingFinishedGood.manualHpp} onValueChange={(manualHpp) => setEditingFinishedGood({ ...editingFinishedGood, manualHpp })} /></Field>
+            <div className="sm:col-span-2"><PriceFields prices={editingFinishedGood.prices} onChange={(prices) => setEditingFinishedGood({ ...editingFinishedGood, prices })} /></div>
+            <div className="flex justify-end gap-2 border-t border-[#e5e5e0] pt-4 sm:col-span-2"><Button type="button" variant="light" onClick={() => setEditingFinishedGood(null)}>Batal</Button><Button disabled={saving}>{saving ? 'Menyimpan…' : 'Simpan perubahan'}</Button></div>
+          </form>
+        )}
+      </Modal>
     </>
+  );
+}
+
+function priceToDraft(price: ItemPrice): PriceDraft {
+  return { name: price.name, amount: String(price.amount), isDefault: price.isDefault };
+}
+
+function PriceFields({ prices, onChange }: { prices: PriceDraft[]; onChange: (prices: PriceDraft[]) => void }) {
+  const radioName = useId();
+  function update(index: number, next: Partial<PriceDraft>) {
+    onChange(prices.map((price, priceIndex) => priceIndex === index ? { ...price, ...next } : price));
+  }
+
+  function setDefault(index: number) {
+    onChange(prices.map((price, priceIndex) => ({ ...price, isDefault: priceIndex === index })));
+  }
+
+  function remove(index: number) {
+    if (prices.length === 1) return;
+    const removedDefault = prices[index]?.isDefault;
+    const next = prices.filter((_, priceIndex) => priceIndex !== index);
+    if (removedDefault && next[0]) next[0] = { ...next[0], isDefault: true };
+    onChange(next);
+  }
+
+  return (
+    <div className="rounded-md border border-[#d8d7d1] bg-[#fafaf8] p-3">
+      <div className="mb-3 flex items-center justify-between gap-3"><div><div className="text-xs font-semibold text-[#55534e]">Daftar harga jual</div><p className="mt-0.5 text-[11px] leading-4 text-[#8b8881]">Satu harga wajib menjadi default.</p></div><Button type="button" variant="light" onClick={() => onChange([...prices, { name: '', amount: '0', isDefault: false }])} className="px-2.5 py-1.5 text-xs"><Plus size={13} className="mr-1 inline" />Harga</Button></div>
+      <div className="space-y-2">
+        {prices.map((price, index) => (
+          <div key={index} className="grid gap-2 rounded-md border border-[#e5e5e0] bg-white p-2 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end">
+            <Field label="Nama harga"><Input required maxLength={80} value={price.name} onChange={(event) => update(index, { name: event.target.value })} placeholder="Ecer / Reseller" /></Field>
+            <Field label="Nominal"><RupiahInput required value={price.amount} onValueChange={(amount) => update(index, { amount })} /></Field>
+            <label className="flex h-10 items-center gap-2 text-xs font-medium text-[#55534e]"><input type="radio" name={radioName} checked={price.isDefault} onChange={() => setDefault(index)} />Default</label>
+            <button type="button" aria-label="Hapus harga" disabled={prices.length === 1} onClick={() => remove(index)} className="flex h-10 w-10 items-center justify-center rounded-md border border-[#e3d3d6] text-[#8b3448] hover:bg-[#fbf0f2] disabled:cursor-not-allowed disabled:opacity-30"><Trash2 size={15} /></button>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

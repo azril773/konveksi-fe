@@ -9,6 +9,13 @@ export interface User {
 export type ItemType = 'RAW_MATERIAL' | 'TAILOR_GOOD' | 'FINISHED_GOOD';
 export type BaseUnit = 'KG' | 'METER' | 'PCS';
 
+export interface ItemPrice {
+  id: number;
+  name: string;
+  amount: number;
+  isDefault: boolean;
+}
+
 export interface InventoryItem {
   id: number;
   item_type: ItemType;
@@ -21,6 +28,7 @@ export interface InventoryItem {
   size: string | null;
   manual_hpp: number;
   sale_price: number;
+  prices: ItemPrice[];
   quantity: number;
   active: boolean;
 }
@@ -132,7 +140,9 @@ export interface RetailSaleLine {
   name: string;
   sku: string;
   quantity: number;
+  priceName: string;
   unitPrice: number | string;
+  manualHppSnapshot: number | string;
   lineTotal: number | string;
 }
 

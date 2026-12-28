@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Boxes,
+  BarChart3,
   CalendarDays,
   ChevronRight,
   LayoutDashboard,
@@ -23,6 +24,7 @@ import { InventoryView } from './components/views/InventoryView';
 import { MasterDataView } from './components/views/MasterDataView';
 import { ProductionView } from './components/views/ProductionView';
 import { RetailSalesView } from './components/views/RetailSalesView';
+import { ReportsView } from './components/views/ReportsView';
 import { TailorFinanceView } from './components/views/TailorFinanceView';
 import { api } from './lib/api';
 import type { User } from './types/api';
@@ -34,7 +36,8 @@ type ViewKey =
   | 'cutting'
   | 'production'
   | 'finance'
-  | 'sales';
+  | 'sales'
+  | 'reports';
 
 const navigation: Array<{
   group: string;
@@ -58,6 +61,10 @@ const navigation: Array<{
       { key: 'finance', label: 'Kasbon & upah', shortLabel: 'Upah', icon: WalletCards },
       { key: 'sales', label: 'Penjualan ecer', shortLabel: 'Penjualan', icon: ShoppingBag },
     ],
+  },
+  {
+    group: 'Analisis',
+    items: [{ key: 'reports', label: 'Laporan', shortLabel: 'Laporan', icon: BarChart3 }],
   },
   {
     group: 'Pengaturan',
@@ -126,6 +133,7 @@ export function App() {
     production: <ProductionView />,
     finance: <TailorFinanceView />,
     sales: <RetailSalesView />,
+    reports: <ReportsView />,
   }[view];
   const currentPage = navigationItems.find((item) => item.key === view);
   const currentDate = new Intl.DateTimeFormat('id-ID', {

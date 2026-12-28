@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { ArrowDownToLine, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import { ArrowDownToLine, Plus, RefreshCw, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
 import { dateTime, number, rupiah } from '../../lib/format';
 import type { ApiData, InventoryItem, StockMovement } from '../../types/api';
@@ -28,7 +28,7 @@ export function InventoryView() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
-  const [entry, setEntry] = useState({ itemId: '', quantity: '', unitCost: '0', source: '', note: '' });
+  const [entry, setEntry] = useState({ source: '', note: '', lines: [newEntryLine()] });
   const [adjustment, setAdjustment] = useState({ itemId: '', quantityDelta: '', reason: '' });
   const stockEntryItems = useMemo(() => items.filter((item) => item.item_type !== 'FINISHED_GOOD'), [items]);
   const selectedAdjustmentItem = items.find((item) => String(item.id) === adjustment.itemId);
@@ -51,17 +51,21 @@ export function InventoryView() {
 
   async function submitEntry(event: FormEvent) {
     event.preventDefault();
-    if (!entry.itemId) {
-      setError('Pilih barang yang akan ditambahkan.');
+    if (entry.lines.some((line) => !line.itemId)) {
+      setError('Pilih barang pada setiap baris stok masuk.');
+      return;
+    }
+    if (new Set(entry.lines.map((line) => line.itemId)).size !== entry.lines.length) {
+      setError('Satu barang hanya boleh muncul sekali dalam satu stok masuk.');
       return;
     }
     setSaving(true); setError(''); setMessage('');
     try {
       await api('/inventory/stock-entries', {
         method: 'POST',
-        body: { source: entry.source, note: entry.note, lines: [{ itemId: Number(entry.itemId), quantity: Number(entry.quantity), unitCost: Number(entry.unitCost) }] },
+        body: { source: entry.source, note: entry.note, lines: entry.lines.map((line) => ({ itemId: Number(line.itemId), quantity: Number(line.quantity), unitCost: Number(line.unitCost) })) },
       });
-      setEntry({ itemId: '', quantity: '', unitCost: '0', source: '', note: '' });
+      setEntry({ source: '', note: '', lines: [newEntryLine()] });
       setMessage('Stok masuk berhasil dicatat.');
       await load();
     } catch (requestError) { setError(errorMessage(requestError)); }
@@ -102,6 +106,15 @@ export function InventoryView() {
     finally { setSaving(false); }
   }
 
+  function updateEntryLine(key: string, next: Partial<EntryLine>) {
+    setEntry({ ...entry, lines: entry.lines.map((line) => line.key === key ? { ...line, ...next } : line) });
+  }
+
+  function removeEntryLine(key: string) {
+    if (entry.lines.length === 1) return;
+    setEntry({ ...entry, lines: entry.lines.filter((line) => line.key !== key) });
+  }
+
   return (
     <>
       <PageHeader title="Persediaan" description="Catat bahan dan perlengkapan yang datang. Barang jadi masuk otomatis saat hasil penjahit diterima." action={<Button variant="light" onClick={load}><RefreshCw className="mr-2 inline h-4 w-4" />Perbarui</Button>} />
@@ -109,13 +122,24 @@ export function InventoryView() {
       <div className="grid gap-5 xl:grid-cols-[1.2fr_0.8fr]">
         <Panel title="Stok masuk" aside={<ArrowDownToLine size={16} className="text-[#77746e]" />}>
           <p className="-mt-2 mb-5 text-xs leading-5 text-[#887b72]">Hanya bahan mentah dan perlengkapan penjahit yang dapat ditambahkan dari sini.</p>
-          <form onSubmit={submitEntry} className="grid gap-4 sm:grid-cols-2">
-            <InventoryItemSelect required label="Barang" items={stockEntryItems} value={entry.itemId} onChange={(itemId) => setEntry({ ...entry, itemId })} />
-            <Field label="Jumlah diterima"><Input required type="number" min="0.001" step="0.001" value={entry.quantity} onChange={(event) => setEntry({ ...entry, quantity: event.target.value })} /></Field>
-            <Field label="Harga perolehan"><RupiahInput required value={entry.unitCost} onValueChange={(unitCost) => setEntry({ ...entry, unitCost })} /></Field>
-            <Field label="Sumber"><Input value={entry.source} onChange={(event) => setEntry({ ...entry, source: event.target.value })} placeholder="Contoh: belanja pasar" /></Field>
-            <Field label="Catatan"><Input value={entry.note} onChange={(event) => setEntry({ ...entry, note: event.target.value })} /></Field>
-            <div className="flex items-end"><Button disabled={saving} className="w-full">Catat stok masuk</Button></div>
+          <form onSubmit={submitEntry} className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Sumber"><Input value={entry.source} onChange={(event) => setEntry({ ...entry, source: event.target.value })} placeholder="Contoh: belanja pasar" /></Field>
+              <Field label="Catatan"><Input value={entry.note} onChange={(event) => setEntry({ ...entry, note: event.target.value })} placeholder="Berlaku untuk seluruh dokumen" /></Field>
+            </div>
+            <div className="space-y-2 border-t border-[#e5e5e0] pt-4">
+              {entry.lines.map((line, index) => (
+                <div key={line.key} className="rounded-md border border-[#e1e0db] bg-[#fafaf8] p-3">
+                  <div className="mb-2 flex items-center justify-between"><span className="text-xs font-semibold text-[#77746e]">Barang {index + 1}</span><button type="button" aria-label="Hapus baris" disabled={entry.lines.length === 1} onClick={() => removeEntryLine(line.key)} className="rounded-md p-1.5 text-red-700 hover:bg-red-50 disabled:opacity-30"><Trash2 size={14} /></button></div>
+                  <div className="grid gap-3 md:grid-cols-[1.4fr_0.7fr_1fr]">
+                    <InventoryItemSelect required label="Barang" items={stockEntryItems} value={line.itemId} onChange={(itemId) => updateEntryLine(line.key, { itemId })} />
+                    <Field label="Jumlah"><Input required type="number" min="0.001" step="0.001" value={line.quantity} onChange={(event) => updateEntryLine(line.key, { quantity: event.target.value })} /></Field>
+                    <Field label="Harga perolehan / unit"><RupiahInput required value={line.unitCost} onValueChange={(unitCost) => updateEntryLine(line.key, { unitCost })} /></Field>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2"><Button type="button" variant="light" onClick={() => setEntry({ ...entry, lines: [...entry.lines, newEntryLine()] })}><Plus size={14} className="mr-1.5 inline" />Tambah barang</Button><Button disabled={saving}>Catat {entry.lines.length} barang</Button></div>
           </form>
         </Panel>
         <Panel title="Koreksi stok" aside={<SlidersHorizontal size={16} className="text-[#77746e]" />}>
@@ -130,7 +154,7 @@ export function InventoryView() {
       </div>
 
       <Panel title="Saldo barang" className="mt-5">
-        {items.length ? <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-left text-sm"><thead><tr><th>Barang</th><th>Jenis</th><th className="text-right">Saldo</th><th className="text-right">Harga jual</th></tr></thead><tbody>{items.map((item) => <tr key={item.id} className="border-b border-[#ecece8] last:border-0"><td><div className="font-medium text-[#34332f]">{item.name}</div><div className="text-xs text-[#96938c]">{item.sku}</div></td><td className="text-xs text-[#6f6d67]">{item.item_type.replace(/_/g, ' ')}</td><td className="text-right font-semibold tabular-nums text-[#722f3e]">{number(item.quantity)} {item.base_unit}</td><td className="text-right tabular-nums text-[#55534e]">{rupiah(item.sale_price)}</td></tr>)}</tbody></table></div> : <Empty />}
+        {items.length ? <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-left text-sm"><thead><tr><th>Barang</th><th>Jenis</th><th className="text-right">Saldo</th><th className="text-right">Harga jual</th></tr></thead><tbody>{items.map((item) => <tr key={item.id} className="border-b border-[#ecece8] last:border-0"><td><div className="font-medium text-[#34332f]">{item.name}</div><div className="text-xs text-[#96938c]">{item.sku}</div></td><td className="text-xs text-[#6f6d67]">{item.item_type.replace(/_/g, ' ')}</td><td className="text-right font-semibold tabular-nums text-[#722f3e]">{number(item.quantity)} {item.base_unit}</td><td className="text-right tabular-nums text-[#55534e]">{item.item_type === 'RAW_MATERIAL' ? '—' : rupiah(item.item_type === 'FINISHED_GOOD' ? (item.prices.find((price) => price.isDefault)?.amount || 0) : item.sale_price)}</td></tr>)}</tbody></table></div> : <Empty />}
       </Panel>
 
       <Panel title="Mutasi terakhir" className="mt-5">
@@ -138,4 +162,20 @@ export function InventoryView() {
       </Panel>
     </>
   );
+}
+
+interface EntryLine {
+  key: string;
+  itemId: string;
+  quantity: string;
+  unitCost: string;
+}
+
+function newEntryLine(): EntryLine {
+  return {
+    key: `${Date.now()}-${Math.random()}`,
+    itemId: '',
+    quantity: '',
+    unitCost: '0',
+  };
 }
