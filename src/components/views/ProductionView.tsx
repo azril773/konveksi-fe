@@ -1,34 +1,37 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { api, errorMessage } from '../../lib/api';
 import { number, rupiah, shortDate, today } from '../../lib/format';
-import type { ApiData, CutBundle, CuttingBatch, ProductionTarget, Tailor } from '../../types/api';
+import type { ApiData, CutBundle, CuttingBatch, InventoryItem, ProductionTarget, Tailor } from '../../types/api';
 import { DatePicker } from '../DatePicker';
 import { Dropdown } from '../Dropdown';
-import { Button, Empty, ErrorBanner, Field, Input, Modal, PageHeader, Panel, RupiahInput, Status, SuccessBanner } from '../ui';
+import { Button, Empty, ErrorBanner, Field, Input, Modal, PageHeader, Panel, Status, SuccessBanner } from '../ui';
 
 export function ProductionView() {
   const [targets, setTargets] = useState<ProductionTarget[]>([]);
   const [tailors, setTailors] = useState<Tailor[]>([]);
   const [batches, setBatches] = useState<CuttingBatch[]>([]);
+  const [finishedItems, setFinishedItems] = useState<InventoryItem[]>([]);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
   const [dialog, setDialog] = useState<{ type: 'receive' | 'close'; target: ProductionTarget } | null>(null);
   const [receipt, setReceipt] = useState({ finishedQuantity: '1', rejectedQuantity: '0', notes: '' });
   const [closeReason, setCloseReason] = useState('');
-  const [form, setForm] = useState({ tailorId: '', finishedItemId: '', bundleId: '', targetQuantity: '', pieceRate: '', assignedAt: today(), deadline: '', notes: '' });
+  const [form, setForm] = useState({ tailorId: '', finishedItemId: '', bundleId: '', targetQuantity: '', wageRateId: '', assignedAt: today(), deadline: '', notes: '' });
   const availableBundles = useMemo(() => batches.flatMap((batch) => batch.status === 'POSTED' ? batch.bundles : []).filter((bundle) => bundle.quantityAvailable > 0), [batches]);
   const selectedBundle = useMemo(() => availableBundles.find((bundle) => String(bundle.id) === form.bundleId), [availableBundles, form.bundleId]);
+  const selectedFinishedItem = useMemo(() => finishedItems.find((item) => String(item.id) === form.finishedItemId), [finishedItems, form.finishedItemId]);
 
   async function load() {
     setError('');
     try {
-      const [targetResult, tailorResult, batchResult] = await Promise.all([
+      const [targetResult, tailorResult, batchResult, itemResult] = await Promise.all([
         api<ApiData<ProductionTarget[]>>('/production-targets'),
         api<ApiData<Tailor[]>>('/tailors'),
         api<ApiData<CuttingBatch[]>>('/cutting-batches'),
+        api<ApiData<InventoryItem[]>>('/items?type=FINISHED_GOOD'),
       ]);
-      setTargets(targetResult.data); setTailors(tailorResult.data); setBatches(batchResult.data);
+      setTargets(targetResult.data); setTailors(tailorResult.data); setBatches(batchResult.data); setFinishedItems(itemResult.data);
     } catch (requestError) { setError(errorMessage(requestError)); }
   }
 
@@ -38,10 +41,10 @@ export function ProductionView() {
     event.preventDefault(); setSaving(true); setError(''); setMessage('');
     try {
       await api('/production-targets', { method: 'POST', body: {
-        tailorId: Number(form.tailorId), finishedItemId: Number(form.finishedItemId), targetQuantity: Number(form.targetQuantity), pieceRate: Number(form.pieceRate), assignedAt: form.assignedAt, deadline: form.deadline || null, notes: form.notes,
+        tailorId: Number(form.tailorId), finishedItemId: Number(form.finishedItemId), targetQuantity: Number(form.targetQuantity), wageRateId: Number(form.wageRateId), assignedAt: form.assignedAt, deadline: form.deadline || null, notes: form.notes,
         allocations: [{ bundleId: Number(form.bundleId), quantity: Number(form.targetQuantity) }],
       } });
-      setForm({ tailorId: '', finishedItemId: '', bundleId: '', targetQuantity: '', pieceRate: '', assignedAt: today(), deadline: '', notes: '' });
+      setForm({ tailorId: '', finishedItemId: '', bundleId: '', targetQuantity: '', wageRateId: '', assignedAt: today(), deadline: '', notes: '' });
       setMessage('Cuttingan berhasil diberikan kepada penjahit.'); await load();
     } catch (requestError) { setError(errorMessage(requestError)); }
     finally { setSaving(false); }
@@ -80,7 +83,9 @@ export function ProductionView() {
 
   function selectBundle(bundleId: string) {
     const bundle = batches.flatMap((batch) => batch.bundles).find((entry) => String(entry.id) === bundleId) as CutBundle | undefined;
-    setForm({ ...form, bundleId, finishedItemId: bundle ? String(bundle.finishedItemId) : '', targetQuantity: bundle ? String(bundle.quantityAvailable) : '' });
+    const item = finishedItems.find((entry) => String(entry.id) === String(bundle?.finishedItemId));
+    const defaultRate = item?.wage_rates.find((rate) => rate.isDefault);
+    setForm({ ...form, bundleId, finishedItemId: bundle ? String(bundle.finishedItemId) : '', targetQuantity: bundle ? String(bundle.quantityAvailable) : '', wageRateId: defaultRate ? String(defaultRate.id) : '' });
   }
 
   return (
@@ -93,11 +98,23 @@ export function ProductionView() {
           <Field label="Akan dijahit menjadi"><Input disabled value={selectedBundle ? `${selectedBundle.sku} — ${selectedBundle.itemName}` : 'Pilih cuttingan terlebih dahulu'} /></Field>
           <Dropdown required searchable label="Diberikan kepada" value={form.tailorId} onValueChange={(tailorId) => setForm({ ...form, tailorId })} placeholder="Pilih penjahit" options={tailors.map((tailor) => ({ value: String(tailor.id), label: tailor.name, description: tailor.phone || 'Tanpa nomor telepon' }))} />
           <Field label="Target (pcs)"><Input required type="number" min="1" step="1" value={form.targetQuantity} onChange={(event) => setForm({ ...form, targetQuantity: event.target.value })} /></Field>
-          <Field label="Upah per pcs"><RupiahInput required value={form.pieceRate} onValueChange={(pieceRate) => setForm({ ...form, pieceRate })} /></Field>
+          <fieldset className="sm:col-span-2 lg:col-span-4">
+            <legend className="mb-2 text-xs font-semibold text-[#55534e]">Tarif upah per pcs *</legend>
+            {selectedFinishedItem?.wage_rates.length ? (
+              <div className="flex flex-wrap gap-2">
+                {selectedFinishedItem.wage_rates.map((rate) => (
+                  <label key={rate.id} className={`flex cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-sm ${form.wageRateId === String(rate.id) ? 'border-[#722f3e] bg-[#f9f3f4] text-[#722f3e]' : 'border-[#d8d7d1] bg-white text-[#34332f]'}`}>
+                    <input type="radio" name="wageRateId" required checked={form.wageRateId === String(rate.id)} onChange={() => setForm({ ...form, wageRateId: String(rate.id) })} className="accent-[#722f3e]" />
+                    <span><span className="font-medium">{rate.name}</span><span className="ml-2 tabular-nums">{rupiah(rate.amount)}/pcs</span>{rate.isDefault && <span className="ml-2 text-xs text-[#8b8881]">Default</span>}</span>
+                  </label>
+                ))}
+              </div>
+            ) : <p className="text-xs text-[#8b8881]">{selectedFinishedItem ? 'Barang jadi ini belum punya tarif upah. Atur tarifnya di Data Master sebelum membuat target.' : 'Pilih cuttingan untuk melihat tarif upah barang jadinya.'}</p>}
+          </fieldset>
           <DatePicker required label="Tanggal diberikan" value={form.assignedAt} onValueChange={(assignedAt) => setForm({ ...form, assignedAt })} />
           <DatePicker label="Target selesai" value={form.deadline} onValueChange={(deadline) => setForm({ ...form, deadline })} min={form.assignedAt} />
           <Field label="Catatan"><Input value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} /></Field>
-          <div className="lg:col-span-4"><Button disabled={saving}>Buat target</Button></div>
+          <div className="lg:col-span-4"><Button disabled={saving || !form.wageRateId}>Buat target</Button></div>
         </form>
       </Panel>
 
@@ -114,7 +131,7 @@ export function ProductionView() {
               <div className="min-w-0 flex-1">
                 <div className="mb-2 flex items-end justify-between"><div><span className="text-lg font-semibold tabular-nums text-[#34332f]">{number(target.accepted_quantity)}</span><span className="ml-1 text-sm text-[#8b8881]">/ {number(target.target_quantity)} pcs</span></div><span className="text-xs font-medium text-[#52644d]">{progress}% diterima</span></div>
                 <div className="h-1.5 overflow-hidden rounded-full bg-[#e5e5e0]"><div className="h-full rounded-full bg-[#722f3e]" style={{ width: `${progress}%` }} /></div>
-                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[#77746e]"><span>Sisa <b className="font-semibold text-[#722f3e]">{number(target.remaining_quantity)} pcs</b></span><span>Upah <b>{rupiah(Number(target.piece_rate))}/pcs</b></span><span>Ditolak <b>{target.rejected_quantity} pcs</b></span></div>
+                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[#77746e]"><span>Sisa <b className="font-semibold text-[#722f3e]">{number(target.remaining_quantity)} pcs</b></span><span>Upah {target.wage_rate_name_snapshot} <b>{rupiah(Number(target.piece_rate))}/pcs</b></span><span>Ditolak <b>{target.rejected_quantity} pcs</b></span></div>
               </div>
               {target.status === 'OPEN' && <div className="flex shrink-0 gap-2"><Button disabled={saving} onClick={() => receive(target)} className="py-2">Terima barang jadi</Button><Button variant="light" disabled={saving} onClick={() => close(target)} className="py-2">Tutup</Button></div>}
             </div>

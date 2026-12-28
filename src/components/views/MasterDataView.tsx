@@ -18,10 +18,12 @@ type FinishedGoodDraft = {
   size: string;
   manualHpp: string;
   prices: PriceDraft[];
+  wageRates: PriceDraft[];
 };
 
 const emptyPrice = (): PriceDraft => ({ name: 'Ecer', amount: '0', isDefault: true });
-const emptyFinishedGood = (): FinishedGoodDraft => ({ name: '', productModelId: '', color: '', size: '', manualHpp: '0', prices: [emptyPrice()] });
+const emptyWageRate = (): PriceDraft => ({ name: 'Standar', amount: '', isDefault: true });
+const emptyFinishedGood = (): FinishedGoodDraft => ({ name: '', productModelId: '', color: '', size: '', manualHpp: '0', prices: [emptyPrice()], wageRates: [emptyWageRate()] });
 const unitOptions = [
   { value: 'KG', label: 'Kilogram (kg)' },
   { value: 'METER', label: 'Meter (m)' },
@@ -111,6 +113,7 @@ export function MasterDataView() {
       manualHpp: Number(finishedGood.manualHpp),
       salePrice: 0,
       prices: finishedGood.prices.map((price) => ({ ...price, amount: Number(price.amount) })),
+      wageRates: finishedGood.wageRates.map((rate) => ({ ...rate, amount: Number(rate.amount) })),
     }, 'Barang jadi berhasil ditambahkan.', () => setFinishedGood(emptyFinishedGood()));
   }
 
@@ -132,10 +135,11 @@ export function MasterDataView() {
           salePrice: 0,
           active: editingFinishedGood.active,
           prices: editingFinishedGood.prices.map((price) => ({ ...price, amount: Number(price.amount) })),
+          wageRates: editingFinishedGood.wageRates.map((rate) => ({ ...rate, amount: Number(rate.amount) })),
         },
       });
       setEditingFinishedGood(null);
-      setMessage('Barang jadi dan daftar harga berhasil diperbarui. Transaksi lama tetap memakai snapshot harga sebelumnya.');
+      setMessage('Barang jadi, harga jual, dan tarif upah berhasil diperbarui. Transaksi dan target lama tetap memakai snapshot sebelumnya.');
       await load();
     } catch (requestError) {
       setError(errorMessage(requestError));
@@ -155,6 +159,7 @@ export function MasterDataView() {
       size: item.size || '',
       manualHpp: String(item.manual_hpp),
       prices: item.prices.map(priceToDraft),
+      wageRates: item.wage_rates.length ? item.wage_rates.map(priceToDraft) : [emptyWageRate()],
     });
   }
 
@@ -194,7 +199,7 @@ export function MasterDataView() {
                 <div className="text-sm font-semibold tabular-nums text-[#722f3e]">{number(entry.quantity)} {entry.base_unit}</div>
                 {itemType === 'TAILOR_GOOD' && <div className="text-xs text-[#8b8881]">Jual {rupiah(entry.sale_price)}</div>}
                 {itemType === 'FINISHED_GOOD' && <>
-                  <div className="text-xs text-[#8b8881]">HPP {rupiah(entry.manual_hpp)} · {entry.prices.length} harga</div>
+                  <div className="text-xs text-[#8b8881]">HPP {rupiah(entry.manual_hpp)} · {entry.prices.length} harga jual · {entry.wage_rates.length} tarif upah</div>
                   <button type="button" onClick={() => editFinishedGood(entry)} className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-[#722f3e] hover:underline"><Pencil size={12} />Kelola</button>
                 </>}
               </div>
@@ -259,7 +264,7 @@ export function MasterDataView() {
         {activeTab === 'finishedGoods' && (
           <div className="grid gap-5 xl:grid-cols-[1.1fr_0.9fr]">
             <Panel title="Tambah barang jadi">
-              <p className="-mt-1 mb-4 text-xs leading-5 text-[#77746e]">HPP adalah angka acuan manual. Harga jual dikelola di master dan disalin sebagai snapshot saat transaksi.</p>
+              <p className="-mt-1 mb-4 text-xs leading-5 text-[#77746e]">HPP adalah angka acuan manual. Harga jual dan tarif upah dikelola di master; nilainya disimpan saat transaksi atau target dibuat.</p>
               <form onSubmit={submitFinishedGood} className="grid gap-4 sm:grid-cols-2">
                 <p className="text-xs text-[#77746e] sm:col-span-2">SKU otomatis dengan awalan JDI akan tampil setelah disimpan.</p>
                 <Field label="Nama produk"><Input required value={finishedGood.name} onChange={(event) => setFinishedGood({ ...finishedGood, name: event.target.value })} placeholder="Nama yang mudah dicari" /></Field>
@@ -268,6 +273,7 @@ export function MasterDataView() {
                 <Field label="Ukuran"><Input value={finishedGood.size} onChange={(event) => setFinishedGood({ ...finishedGood, size: event.target.value })} placeholder="Opsional" /></Field>
                 <Field label="HPP acuan" hint="Referensi margin, bukan perhitungan otomatis."><RupiahInput required value={finishedGood.manualHpp} onValueChange={(manualHpp) => setFinishedGood({ ...finishedGood, manualHpp })} /></Field>
                 <div className="sm:col-span-2"><PriceFields prices={finishedGood.prices} onChange={(prices) => setFinishedGood({ ...finishedGood, prices })} /></div>
+                <div className="sm:col-span-2"><PriceFields kind="wage" prices={finishedGood.wageRates} onChange={(wageRates) => setFinishedGood({ ...finishedGood, wageRates })} /></div>
                 <div className="sm:col-span-2"><Button disabled={saving}>Simpan barang jadi</Button></div>
               </form>
             </Panel>
@@ -328,6 +334,7 @@ export function MasterDataView() {
             <Field label="Ukuran"><Input value={editingFinishedGood.size} onChange={(event) => setEditingFinishedGood({ ...editingFinishedGood, size: event.target.value })} /></Field>
             <Field label="HPP acuan"><RupiahInput required value={editingFinishedGood.manualHpp} onValueChange={(manualHpp) => setEditingFinishedGood({ ...editingFinishedGood, manualHpp })} /></Field>
             <div className="sm:col-span-2"><PriceFields prices={editingFinishedGood.prices} onChange={(prices) => setEditingFinishedGood({ ...editingFinishedGood, prices })} /></div>
+            <div className="sm:col-span-2"><PriceFields kind="wage" prices={editingFinishedGood.wageRates} onChange={(wageRates) => setEditingFinishedGood({ ...editingFinishedGood, wageRates })} /></div>
             <div className="flex justify-end gap-2 border-t border-[#e5e5e0] pt-4 sm:col-span-2"><Button type="button" variant="light" onClick={() => setEditingFinishedGood(null)}>Batal</Button><Button disabled={saving}>{saving ? 'Menyimpan…' : 'Simpan perubahan'}</Button></div>
           </form>
         )}
@@ -340,8 +347,9 @@ function priceToDraft(price: ItemPrice): PriceDraft {
   return { name: price.name, amount: String(price.amount), isDefault: price.isDefault };
 }
 
-function PriceFields({ prices, onChange }: { prices: PriceDraft[]; onChange: (prices: PriceDraft[]) => void }) {
+function PriceFields({ prices, onChange, kind = 'sale' }: { prices: PriceDraft[]; onChange: (prices: PriceDraft[]) => void; kind?: 'sale' | 'wage' }) {
   const radioName = useId();
+  const wage = kind === 'wage';
   function update(index: number, next: Partial<PriceDraft>) {
     onChange(prices.map((price, priceIndex) => priceIndex === index ? { ...price, ...next } : price));
   }
@@ -360,14 +368,14 @@ function PriceFields({ prices, onChange }: { prices: PriceDraft[]; onChange: (pr
 
   return (
     <div className="rounded-md border border-[#d8d7d1] bg-[#fafaf8] p-3">
-      <div className="mb-3 flex items-center justify-between gap-3"><div><div className="text-xs font-semibold text-[#55534e]">Daftar harga jual</div><p className="mt-0.5 text-[11px] leading-4 text-[#8b8881]">Satu harga wajib menjadi default.</p></div><Button type="button" variant="light" onClick={() => onChange([...prices, { name: '', amount: '0', isDefault: false }])} className="px-2.5 py-1.5 text-xs"><Plus size={13} className="mr-1 inline" />Harga</Button></div>
+      <div className="mb-3 flex items-center justify-between gap-3"><div><div className="text-xs font-semibold text-[#55534e]">{wage ? 'Daftar tarif upah per pcs' : 'Daftar harga jual'}</div><p className="mt-0.5 text-[11px] leading-4 text-[#8b8881]">Satu {wage ? 'tarif' : 'harga'} wajib menjadi default.</p></div><Button type="button" variant="light" onClick={() => onChange([...prices, { name: '', amount: wage ? '' : '0', isDefault: false }])} className="px-2.5 py-1.5 text-xs"><Plus size={13} className="mr-1 inline" />{wage ? 'Tarif' : 'Harga'}</Button></div>
       <div className="space-y-2">
         {prices.map((price, index) => (
           <div key={index} className="grid gap-2 rounded-md border border-[#e5e5e0] bg-white p-2 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end">
-            <Field label="Nama harga"><Input required maxLength={80} value={price.name} onChange={(event) => update(index, { name: event.target.value })} placeholder="Ecer / Reseller" /></Field>
+            <Field label={wage ? 'Nama tarif' : 'Nama harga'}><Input required maxLength={80} value={price.name} onChange={(event) => update(index, { name: event.target.value })} placeholder={wage ? 'Standar / Detail' : 'Ecer / Reseller'} /></Field>
             <Field label="Nominal"><RupiahInput required value={price.amount} onValueChange={(amount) => update(index, { amount })} /></Field>
             <label className="flex h-10 items-center gap-2 text-xs font-medium text-[#55534e]"><input type="radio" name={radioName} checked={price.isDefault} onChange={() => setDefault(index)} />Default</label>
-            <button type="button" aria-label="Hapus harga" disabled={prices.length === 1} onClick={() => remove(index)} className="flex h-10 w-10 items-center justify-center rounded-md border border-[#e3d3d6] text-[#8b3448] hover:bg-[#fbf0f2] disabled:cursor-not-allowed disabled:opacity-30"><Trash2 size={15} /></button>
+            <button type="button" aria-label={wage ? 'Hapus tarif' : 'Hapus harga'} disabled={prices.length === 1} onClick={() => remove(index)} className="flex h-10 w-10 items-center justify-center rounded-md border border-[#e3d3d6] text-[#8b3448] hover:bg-[#fbf0f2] disabled:cursor-not-allowed disabled:opacity-30"><Trash2 size={15} /></button>
           </div>
         ))}
       </div>

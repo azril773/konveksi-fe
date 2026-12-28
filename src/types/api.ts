@@ -16,6 +16,8 @@ export interface ItemPrice {
   isDefault: boolean;
 }
 
+export type ItemWageRate = ItemPrice;
+
 export interface InventoryItem {
   id: number;
   item_type: ItemType;
@@ -29,6 +31,7 @@ export interface InventoryItem {
   manual_hpp: number;
   sale_price: number;
   prices: ItemPrice[];
+  wage_rates: ItemWageRate[];
   quantity: number;
   active: boolean;
 }
@@ -108,6 +111,7 @@ export interface ProductionTarget {
   rejected_quantity: number;
   remaining_quantity: number;
   piece_rate: number | string;
+  wage_rate_name_snapshot: string;
   assigned_at: string;
   deadline: string | null;
   status: 'OPEN' | 'COMPLETED' | 'CLOSED' | 'REVERSED';
