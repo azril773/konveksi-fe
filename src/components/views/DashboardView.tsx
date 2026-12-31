@@ -6,12 +6,13 @@ import type { ApiData, DashboardStats } from '../../types/api';
 import { Button, ErrorBanner, PageHeader, Panel } from '../ui';
 
 interface Props {
-  onNavigate: (view: 'master' | 'inventory' | 'cutting' | 'production' | 'finance' | 'sales') => void;
+  onNavigate: (view: 'master' | 'inventory' | 'cutting' | 'processing' | 'production' | 'finance' | 'sales') => void;
 }
 
 const empty: DashboardStats = {
   active_tailors: 0,
   open_targets: 0,
+  open_processing: 0,
   available_wip: 0,
   finished_stock: 0,
   tailor_net_balance: 0,
@@ -41,12 +42,13 @@ export function DashboardView({ onNavigate }: Props) {
   }, []);
 
   const metrics = [
-    { label: 'Penjahit aktif', value: number(stats.active_tailors), icon: UsersRound, note: 'Mitra tersedia' },
+    { label: 'Mitra aktif', value: number(stats.active_tailors), icon: UsersRound, note: 'Pemotong, pengolah, penjahit' },
+    { label: 'Pengolahan berjalan', value: number(stats.open_processing), icon: Scissors, note: 'Obras atau laser' },
     { label: 'Target berjalan', value: number(stats.open_targets), icon: PackageCheck, note: 'Belum ditutup' },
-    { label: 'Cuttingan tersedia', value: `${number(stats.available_wip)} pcs`, icon: Scissors, note: 'Siap diberikan' },
+    { label: 'WIP siap jahit', value: `${number(stats.available_wip)} pcs`, icon: Scissors, note: 'Sudah melewati proses wajib' },
     { label: 'Stok barang jadi', value: `${number(stats.finished_stock)} pcs`, icon: Shirt, note: 'Siap dijual' },
-    { label: 'Saldo penjahit', value: rupiah(stats.tailor_net_balance), icon: CircleDollarSign, note: 'Upah dikurangi kasbon' },
-    { label: 'Penjualan hari ini', value: rupiah(stats.today_retail_sales), icon: Boxes, note: 'Transaksi tercatat' },
+    { label: 'Saldo mitra', value: rupiah(stats.tailor_net_balance), icon: CircleDollarSign, note: 'Upah dikurangi kredit/kasbon' },
+    { label: 'Penjualan bersih hari ini', value: rupiah(stats.today_retail_sales), icon: Boxes, note: 'Setelah refund hari ini' },
   ];
 
   return (
@@ -68,12 +70,13 @@ export function DashboardView({ onNavigate }: Props) {
         <p className="-mt-1 mb-3 text-xs leading-5 text-[#77746e]">Pilih pekerjaan yang akan dicatat.</p>
         <div className="divide-y divide-[#e5e5e0] border-y border-[#e5e5e0]">
           {[
-            ['00', 'Siapkan master', 'Barang & penjahit', 'master'],
+            ['00', 'Siapkan master', 'Model, warna, varian & mitra', 'master'],
             ['01', 'Terima bahan', 'Catat stok masuk', 'inventory'],
-            ['02', 'Potong bahan', 'Buat cuttingan', 'cutting'],
-            ['03', 'Target & terima', 'Progres penjahit', 'production'],
-            ['04', 'Kelola upah', 'Kasbon & saldo', 'finance'],
-            ['05', 'Jual barang', 'Kurangi stok jadi', 'sales'],
+            ['02', 'Potong bahan', 'Tugaskan & terima cuttingan', 'cutting'],
+            ['03', 'Obras / laser', 'Jika diwajibkan model', 'processing'],
+            ['04', 'Target & terima', 'SPK dan hasil jahit', 'production'],
+            ['05', 'Kelola upah', 'Kasbon & saldo', 'finance'],
+            ['06', 'Jual barang', 'Penjualan dan retur', 'sales'],
           ].map(([step, label, note, target]) => (
             <button key={step} onClick={() => onNavigate(target as Parameters<Props['onNavigate']>[0])} className="flex w-full items-center gap-4 px-1 py-3 text-left hover:bg-[#fafaf8]">
               <span className="w-6 text-xs tabular-nums text-[#aaa7a0]">{step}</span>

@@ -2,19 +2,22 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Printer, RefreshCw } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
 import { dateTime, number, rupiah, shortDate, today } from '../../lib/format';
+import { inventoryItemName, rawMaterialColorDetail, rawMaterialName } from '../../lib/item-label';
 import type { ApiData, InventoryItem, Tailor } from '../../types/api';
 import { DatePicker } from '../DatePicker';
 import { Dropdown } from '../Dropdown';
 import { LoufieLogo } from '../LoufieLogo';
 import { Button, Empty, ErrorBanner, PageHeader, Panel, Status } from '../ui';
 
-export type ReportTab = 'sales' | 'purchases' | 'cutting' | 'production' | 'tailor-finance' | 'stock';
+export type ReportTab = 'sales' | 'purchases' | 'cutting' | 'processing' | 'wip' | 'production' | 'tailor-finance' | 'stock';
 type Row = Record<string, unknown>;
 
 export const reportPaths: Record<ReportTab, string> = {
   sales: '/laporan/penjualan',
   purchases: '/laporan/stok-masuk',
   cutting: '/laporan/cutting',
+  processing: '/laporan/pengolahan',
+  wip: '/laporan/wip',
   production: '/laporan/target-penjahit',
   'tailor-finance': '/laporan/upah-kasbon',
   stock: '/laporan/stok',
@@ -35,9 +38,11 @@ interface Column {
 }
 
 const tabs: Array<{ key: ReportTab; label: string }> = [
-  { key: 'sales', label: 'Penjualan & margin' },
+  { key: 'sales', label: 'Penjualan & retur' },
   { key: 'purchases', label: 'Stok masuk' },
   { key: 'cutting', label: 'Hasil cutting' },
+  { key: 'processing', label: 'Obras / laser' },
+  { key: 'wip', label: 'WIP per tahap' },
   { key: 'production', label: 'Ke penjahit' },
   { key: 'tailor-finance', label: 'Upah & kasbon' },
   { key: 'stock', label: 'Posisi & mutasi stok' },
@@ -90,7 +95,7 @@ export function ReportsView({ path, onNavigate }: { path: string; onNavigate: (p
   }
 
   const visibleItems = useMemo(() => {
-    if (activeTab === 'sales' || activeTab === 'production') return items.filter((item) => item.item_type === 'FINISHED_GOOD');
+    if (activeTab === 'sales' || activeTab === 'production' || activeTab === 'processing' || activeTab === 'wip') return items.filter((item) => item.item_type === 'FINISHED_GOOD');
     if (activeTab === 'cutting') return items.filter((item) => item.item_type === 'RAW_MATERIAL');
     if (activeTab === 'purchases') return items.filter((item) => item.item_type !== 'FINISHED_GOOD');
     return items;
@@ -98,14 +103,14 @@ export function ReportsView({ path, onNavigate }: { path: string; onNavigate: (p
   const columns = reportColumns(activeTab);
   const summaries = summaryCards(activeTab, data?.summary || {});
   const showsItem = activeTab !== 'tailor-finance';
-  const showsTailor = activeTab === 'production' || activeTab === 'tailor-finance';
-  const statusOptions = activeTab === 'production'
+  const showsTailor = activeTab === 'production' || activeTab === 'processing' || activeTab === 'tailor-finance';
+  const statusOptions = activeTab === 'production' || activeTab === 'processing' || activeTab === 'cutting'
     ? [{ value: '', label: 'Semua status' }, { value: 'OPEN', label: 'Berjalan' }, { value: 'COMPLETED', label: 'Selesai' }, { value: 'CLOSED', label: 'Ditutup' }, { value: 'REVERSED', label: 'Dibatalkan' }]
     : [{ value: '', label: 'Semua status' }, { value: 'POSTED', label: 'Tercatat' }, { value: 'REVERSED', label: 'Dibatalkan' }, { value: 'REVERSAL', label: 'Dokumen koreksi' }];
 
   return (
     <div className="report-page">
-      <div className="no-print"><PageHeader title="Laporan Operasional" description="Ringkasan internal untuk memantau alur barang dan uang. Angka margin adalah estimasi dari HPP manual, bukan laba bersih akuntansi." action={<Button variant="light" disabled={loading || !data?.rows.length} onClick={() => window.print()}><Printer size={14} className="mr-1.5 inline" />Cetak / simpan PDF</Button>} /></div>
+      <div className="no-print"><PageHeader title="Laporan Operasional" description="Ringkasan internal untuk memantau alur barang dan uang berdasarkan transaksi yang tercatat." action={<Button variant="light" disabled={loading || !data?.rows.length} onClick={() => window.print()}><Printer size={14} className="mr-1.5 inline" />Cetak / simpan PDF</Button>} /></div>
       <div className="report-print-heading hidden">
         <LoufieLogo compact className="report-print-logo" />
         <div className="report-print-title">
@@ -124,9 +129,9 @@ export function ReportsView({ path, onNavigate }: { path: string; onNavigate: (p
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
           <DatePicker required label="Dari tanggal" value={filters.from} max={filters.to} onValueChange={(from) => setFilters({ ...filters, from })} />
           <DatePicker required label="Sampai tanggal" value={filters.to} min={filters.from} onValueChange={(to) => setFilters({ ...filters, to })} />
-          {showsItem && <Dropdown searchable label={activeTab === 'cutting' ? 'Bahan' : 'Barang'} value={filters.itemId} onValueChange={(itemId) => setFilters({ ...filters, itemId })} options={[{ value: '', label: 'Semua barang' }, ...visibleItems.map((item) => ({ value: String(item.id), label: item.name, description: item.sku }))]} />}
+          {showsItem && <Dropdown searchable label={activeTab === 'cutting' ? 'Bahan' : 'Barang'} value={filters.itemId} onValueChange={(itemId) => setFilters({ ...filters, itemId })} options={[{ value: '', label: 'Semua barang' }, ...visibleItems.map((item) => ({ value: String(item.id), label: inventoryItemName(item), description: [item.item_type === 'RAW_MATERIAL' ? rawMaterialColorDetail(item.color) : null, item.sku].filter(Boolean).join(' · ') }))]} />}
           {showsTailor && <Dropdown searchable label="Penjahit" value={filters.tailorId} onValueChange={(tailorId) => setFilters({ ...filters, tailorId })} options={[{ value: '', label: 'Semua penjahit' }, ...tailors.map((tailor) => ({ value: String(tailor.id), label: tailor.name }))]} />}
-          <Dropdown label="Status" value={filters.status} onValueChange={(status) => setFilters({ ...filters, status })} options={statusOptions} />
+          {activeTab !== 'wip' && <Dropdown label="Status" value={filters.status} onValueChange={(status) => setFilters({ ...filters, status })} options={statusOptions} />}
           {activeTab === 'sales' && <Dropdown label="Pembayaran" value={filters.paymentMethod} onValueChange={(paymentMethod) => setFilters({ ...filters, paymentMethod })} options={[{ value: '', label: 'Semua metode' }, { value: 'CASH', label: 'Tunai' }, { value: 'TRANSFER', label: 'Transfer' }]} />}
           <div className="flex items-end"><Button disabled={loading} onClick={() => void load()} className="w-full"><RefreshCw size={14} className={`mr-1.5 inline ${loading ? 'animate-spin' : ''}`} />Terapkan</Button></div>
         </div>
@@ -139,11 +144,11 @@ export function ReportsView({ path, onNavigate }: { path: string; onNavigate: (p
       {activeTab === 'stock' && data?.balances && (
         <Panel title="Posisi stok saat ini" className="report-stock-panel mt-5">
           <div className="no-print grid gap-px overflow-hidden rounded-md border border-[#e5e5e0] bg-[#e5e5e0] sm:grid-cols-2 lg:grid-cols-3">
-            {data.balances.map((balance) => <div key={String(balance.item_id)} className="flex items-center justify-between gap-3 bg-white px-3 py-2.5"><div className="min-w-0"><div className="truncate text-sm font-medium">{String(balance.item_name)}</div><div className="text-xs text-[#8b8881]">{String(balance.sku)}</div></div><span className="shrink-0 text-sm font-semibold tabular-nums text-[#722f3e]">{number(Number(balance.quantity))} {String(balance.base_unit)}</span></div>)}
+            {data.balances.map((balance) => <div key={String(balance.item_id)} className="flex items-center justify-between gap-3 bg-white px-3 py-2.5"><div className="min-w-0"><div className="truncate text-sm font-medium">{reportItemName(balance)}</div><div className="text-xs text-[#8b8881]">{String(balance.sku)}</div></div><span className="shrink-0 text-sm font-semibold tabular-nums text-[#722f3e]">{number(Number(balance.quantity))} {String(balance.base_unit)}</span></div>)}
           </div>
           <table className="report-table report-stock-table hidden w-full text-left text-sm">
             <thead><tr><th>SKU</th><th>Barang</th><th>Jenis</th><th className="text-right">Saldo</th></tr></thead>
-            <tbody>{data.balances.map((balance) => <tr key={String(balance.item_id)}><td>{String(balance.sku)}</td><td>{String(balance.item_name)}</td><td>{String(balance.item_type).replace(/_/g, ' ')}</td><td className="text-right tabular-nums">{number(Number(balance.quantity))} {String(balance.base_unit)}</td></tr>)}</tbody>
+            <tbody>{data.balances.map((balance) => <tr key={String(balance.item_id)}><td>{String(balance.sku)}</td><td>{reportItemName(balance)}</td><td>{String(balance.item_type).replace(/_/g, ' ')}</td><td className="text-right tabular-nums">{number(Number(balance.quantity))} {String(balance.base_unit)}</td></tr>)}</tbody>
           </table>
         </Panel>
       )}
@@ -162,9 +167,9 @@ function summaryCards(tab: ReportTab, summary: Record<string, unknown>): Array<{
   const qty = (key: string) => number(Number(summary[key] || 0));
   if (tab === 'sales') return [
     { label: 'Transaksi tercatat', value: qty('transactions') },
-    { label: 'Omzet', value: money('revenue') },
-    { label: 'Estimasi HPP', value: money('estimatedHpp') },
-    { label: 'Estimasi margin kotor', value: money('estimatedGrossMargin') },
+    { label: 'Penjualan kotor', value: money('grossRevenue') },
+    { label: 'Refund retur', value: money('refunds') },
+    { label: 'Omzet bersih', value: money('revenue') },
   ];
   if (tab === 'purchases') return [
     { label: 'Dokumen stok masuk', value: qty('transactions') },
@@ -172,18 +177,32 @@ function summaryCards(tab: ReportTab, summary: Record<string, unknown>): Array<{
     { label: 'Total biaya perolehan', value: money('totalCost') },
   ];
   if (tab === 'cutting') return [
-    { label: 'Batch cutting', value: qty('batches') },
-    { label: 'Total cuttingan', value: `${qty('cutPieces')} pcs` },
-    { label: 'Rata-rata pemakaian bahan', value: `${qty('averageUtilization')}%` },
+    { label: 'Penugasan cutting', value: qty('batches') },
+    { label: 'Cuttingan diterima', value: `${qty('cutPieces')} pcs` },
+    { label: 'Upah cutting', value: money('grossWage') },
+  ];
+  if (tab === 'processing') return [
+    { label: 'Penugasan pengolahan', value: qty('jobs') },
+    { label: 'Hasil diterima', value: `${qty('acceptedQuantity')} pcs` },
+    { label: 'Sisa target', value: `${qty('remainingQuantity')} pcs` },
+    { label: 'Upah pengolahan', value: money('grossWage') },
+  ];
+  if (tab === 'wip') return [
+    { label: 'Bundle tersedia', value: qty('bundles') },
+    { label: 'Cuttingan tersedia', value: `${qty('cutAvailable')} pcs` },
+    { label: 'Selesai pengolahan', value: `${qty('processedAvailable')} pcs` },
   ];
   if (tab === 'production') return [
     { label: 'Target', value: qty('targets') },
     { label: 'Diterima', value: `${qty('acceptedQuantity')} pcs` },
     { label: 'Sisa target', value: `${qty('remainingQuantity')} pcs` },
     { label: 'Upah terbentuk', value: money('grossWage') },
+    { label: 'Kredit alat di target', value: money('equipmentCredit') },
   ];
   if (tab === 'tailor-finance') return [
-    { label: 'Upah terbentuk', value: money('wages') },
+    { label: 'Upah cutting', value: money('cuttingWages') },
+    { label: 'Upah pengolahan', value: money('processingWages') },
+    { label: 'Upah jahit', value: money('sewingWages') },
     { label: 'Kredit perlengkapan', value: money('supplyCredit') },
     { label: 'Kasbon', value: money('cashAdvances') },
     { label: 'Upah dibayar', value: money('wagePayouts') },
@@ -206,9 +225,10 @@ function reportColumns(tab: ReportTab): Column[] {
     { key: 'item_name', label: 'Barang', render: itemCell },
     { key: 'price_name_snapshot', label: 'Harga', render: text },
     { key: 'quantity', label: 'Qty', align: 'right', render: numeric },
-    { key: 'line_total', label: 'Omzet', align: 'right', render: money },
-    { key: 'manual_hpp_snapshot', label: 'HPP/unit', align: 'right', render: money },
-    { key: 'estimated_margin', label: 'Est. margin', align: 'right', render: money },
+    { key: 'line_total', label: 'Jual kotor', align: 'right', render: money },
+    { key: 'returned_quantity', label: 'Retur', align: 'right', render: numeric },
+    { key: 'refunded_amount', label: 'Refund', align: 'right', render: money },
+    { key: 'net_amount', label: 'Omzet bersih', align: 'right', render: money },
     status,
   ];
   if (tab === 'purchases') return [
@@ -224,14 +244,37 @@ function reportColumns(tab: ReportTab): Column[] {
   if (tab === 'cutting') return [
     { key: 'cutting_date', label: 'Tanggal', render: (row) => shortDate(String(row.cutting_date)) },
     { key: 'batch_number', label: 'No. cutting', render: text },
-    { key: 'material_name', label: 'Bahan', render: (row) => <><div className="font-medium">{String(row.material_name)}</div><div className="text-xs text-[#8b8881]">{String(row.sku)}</div></> },
+    { key: 'cutter_name', label: 'Pemotong', render: text },
+    { key: 'material_name', label: 'Bahan', render: (row) => <><div className="font-medium">{rawMaterialName(String(row.material_name), typeof row.material_color === 'string' ? row.material_color : null)}</div><div className="text-xs text-[#8b8881]">{String(row.sku)}</div></> },
     { key: 'issued_quantity', label: 'Keluar', align: 'right', render: quantityWithUnit },
-    { key: 'embodied_quantity', label: 'Terpakai', align: 'right', render: quantityWithUnit },
     { key: 'returned_quantity', label: 'Sisa kembali', align: 'right', render: quantityWithUnit },
     { key: 'waste_quantity', label: 'Waste', align: 'right', render: quantityWithUnit },
-    { key: 'utilization_percent', label: 'Pemakaian', align: 'right', render: (row) => `${number(Number(row.utilization_percent))}%` },
-    { key: 'bundle_details', label: 'Hasil cuttingan', render: nullableText },
+    { key: 'bundle_details', label: 'Varian hasil', render: nullableText },
+    { key: 'target_quantity', label: 'Target', align: 'right', render: numeric },
+    { key: 'accepted_quantity', label: 'Diterima', align: 'right', render: numeric },
+    { key: 'rejected_quantity', label: 'Ditolak', align: 'right', render: numeric },
+    { key: 'gross_wage', label: 'Upah', align: 'right', render: money },
     status,
+  ];
+  if (tab === 'processing') return [
+    { key: 'assigned_at', label: 'Diberikan', render: (row) => shortDate(String(row.assigned_at)) },
+    { key: 'job_number', label: 'No. tugas', render: text },
+    { key: 'partner_name', label: 'Pengolah', render: text },
+    { key: 'process_type', label: 'Proses', render: text },
+    { key: 'item_name', label: 'Varian', render: itemCell },
+    { key: 'target_quantity', label: 'Target', align: 'right', render: numeric },
+    { key: 'accepted_quantity', label: 'Diterima', align: 'right', render: numeric },
+    { key: 'rejected_quantity', label: 'Ditolak', align: 'right', render: numeric },
+    { key: 'remaining_quantity', label: 'Sisa', align: 'right', render: numeric },
+    { key: 'gross_wage', label: 'Upah', align: 'right', render: money },
+    status,
+  ];
+  if (tab === 'wip') return [
+    { key: 'batch_number', label: 'Asal cutting', render: text },
+    { key: 'item_name', label: 'Varian', render: itemCell },
+    { key: 'processing_type', label: 'Syarat model', render: text },
+    { key: 'stage', label: 'Tahap saat ini', render: (row) => row.stage === 'CUT' ? 'Selesai cutting' : 'Selesai pengolahan' },
+    { key: 'quantity_available', label: 'Tersedia', align: 'right', render: numeric },
   ];
   if (tab === 'production') return [
     { key: 'assigned_at', label: 'Diberikan', render: (row) => shortDate(String(row.assigned_at)) },
@@ -244,6 +287,7 @@ function reportColumns(tab: ReportTab): Column[] {
     { key: 'remaining_quantity', label: 'Sisa', align: 'right', render: numeric },
     { key: 'wage_rate_name_snapshot', label: 'Tarif upah', render: (row) => <>{String(row.wage_rate_name_snapshot || 'Tarif sebelumnya')}<br /><span className="text-xs text-[#8b8881]">{rupiah(Number(row.piece_rate))}/pcs</span></> },
     { key: 'gross_wage', label: 'Upah', align: 'right', render: money },
+    { key: 'equipment_credit', label: 'Kredit alat', align: 'right', render: money },
     { key: 'deadline', label: 'Tenggat', render: (row) => <span className={row.is_overdue ? 'font-semibold text-red-700' : ''}>{shortDate(row.deadline ? String(row.deadline) : null)}{row.is_overdue ? ' · Terlambat' : ''}</span> },
     { key: 'receipts', label: 'Penerimaan', render: (row) => `${Array.isArray(row.receipts) ? row.receipts.length : 0} kali` },
     status,
@@ -284,7 +328,7 @@ function numeric(row: Row, key?: string): React.ReactNode {
 }
 
 function money(row: Row, key?: string): React.ReactNode {
-  const value = key ? row[key] : findColumnValue(row, ['line_total', 'manual_hpp_snapshot', 'estimated_margin', 'unit_cost', 'gross_wage', 'allocated_amount']);
+  const value = key ? row[key] : findColumnValue(row, ['line_total', 'refunded_amount', 'net_amount', 'unit_cost', 'gross_wage', 'allocated_amount']);
   return rupiah(Number(value || 0));
 }
 
@@ -294,7 +338,14 @@ function quantityWithUnit(row: Row, key?: string): React.ReactNode {
 }
 
 function itemCell(row: Row): React.ReactNode {
-  return <><div className="font-medium">{String(row.item_name)}</div><div className="text-xs text-[#8b8881]">{String(row.sku)}</div></>;
+  return <><div className="font-medium">{reportItemName(row)}</div><div className="text-xs text-[#8b8881]">{String(row.sku)}</div></>;
+}
+
+function reportItemName(row: Row): string {
+  const name = String(row.item_name);
+  return row.item_type === 'RAW_MATERIAL'
+    ? rawMaterialName(name, typeof row.item_color === 'string' ? row.item_color : null)
+    : [name, row.item_color, row.size].filter(Boolean).join(' · ');
 }
 
 function findColumnValue(row: Row, candidates: string[]): unknown {
@@ -306,5 +357,5 @@ function ledgerLabel(value: string): string {
 }
 
 function movementLabel(value: string): string {
-  return ({ STOCK_IN: 'Stok masuk', STOCK_IN_REVERSAL: 'Koreksi stok masuk', ADJUSTMENT: 'Penyesuaian', ADJUSTMENT_REVERSAL: 'Koreksi penyesuaian', CUTTING_CONSUMPTION: 'Dipakai cutting', CUTTING_REVERSAL: 'Koreksi cutting', PRODUCTION_RECEIPT: 'Penerimaan barang jadi', PRODUCTION_RECEIPT_REVERSAL: 'Koreksi penerimaan', TAILOR_SALE: 'Penjualan ke penjahit', TAILOR_SALE_REVERSAL: 'Koreksi penjualan penjahit', RETAIL_SALE: 'Penjualan ecer', RETAIL_SALE_REVERSAL: 'Koreksi penjualan ecer' } as Record<string, string>)[value] || value;
+  return ({ STOCK_IN: 'Stok masuk', STOCK_IN_REVERSAL: 'Koreksi stok masuk', ADJUSTMENT: 'Penyesuaian', ADJUSTMENT_REVERSAL: 'Koreksi penyesuaian', CUTTING_ISSUE: 'Bahan ke pemotong', CUTTING_RETURN: 'Sisa cutting kembali', PRODUCTION_RECEIPT: 'Penerimaan barang jadi', PRODUCTION_RECEIPT_REVERSAL: 'Koreksi penerimaan', TAILOR_SALE: 'Penjualan ke mitra', TAILOR_SALE_REVERSAL: 'Koreksi penjualan mitra', RETAIL_SALE: 'Penjualan ecer', RETAIL_RETURN: 'Retur ecer' } as Record<string, string>)[value] || value;
 }

@@ -8,6 +8,7 @@ import {
   LogOut,
   Menu,
   PackageCheck,
+  Wrench,
   Scissors,
   Settings2,
   ShoppingBag,
@@ -23,6 +24,7 @@ import { DashboardView } from './components/views/DashboardView';
 import { InventoryView } from './components/views/InventoryView';
 import { MasterDataView } from './components/views/MasterDataView';
 import { ProductionView } from './components/views/ProductionView';
+import { ProcessingView } from './components/views/ProcessingView';
 import { RetailSalesView } from './components/views/RetailSalesView';
 import { ReportsView, reportPaths } from './components/views/ReportsView';
 import { TailorFinanceView } from './components/views/TailorFinanceView';
@@ -34,6 +36,7 @@ type ViewKey =
   | 'master'
   | 'inventory'
   | 'cutting'
+  | 'processing'
   | 'production'
   | 'finance'
   | 'sales'
@@ -52,6 +55,7 @@ const navigation: Array<{
     items: [
       { key: 'inventory', label: 'Persediaan', shortLabel: 'Stok', icon: Boxes },
       { key: 'cutting', label: 'Cutting bahan', shortLabel: 'Cutting', icon: Scissors },
+      { key: 'processing', label: 'Obras / laser', shortLabel: 'Pengolahan', icon: Wrench },
       { key: 'production', label: 'Target penjahit', shortLabel: 'Target', icon: PackageCheck },
     ],
   },
@@ -75,6 +79,7 @@ const navigation: Array<{
 const workflow: Array<{ id: string; key: ViewKey; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'material', key: 'inventory', label: 'Bahan', icon: Boxes },
   { id: 'cut-pieces', key: 'cutting', label: 'Cuttingan', icon: Scissors },
+  { id: 'processing', key: 'processing', label: 'Pengolahan bila wajib', icon: Wrench },
   { id: 'tailor', key: 'production', label: 'Ke penjahit', icon: UsersRound },
   { id: 'receipt', key: 'production', label: 'Terima barang jadi', icon: PackageCheck },
   { id: 'finished-stock', key: 'sales', label: 'Stok jadi & jual', icon: Shirt },
@@ -84,6 +89,7 @@ const viewPaths: Record<ViewKey, string> = {
   dashboard: '/dashboard',
   inventory: '/persediaan',
   cutting: '/cutting',
+  processing: '/pengolahan',
   production: '/target-penjahit',
   finance: '/kasbon-upah',
   sales: '/penjualan-ecer',
@@ -181,6 +187,7 @@ export function App() {
     master: <MasterDataView />,
     inventory: <InventoryView />,
     cutting: <CuttingView />,
+    processing: <ProcessingView />,
     production: <ProductionView />,
     finance: <TailorFinanceView />,
     sales: <RetailSalesView />,

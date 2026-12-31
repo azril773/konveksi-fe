@@ -4,7 +4,7 @@ import { api, errorMessage } from '../../lib/api';
 import { dateTime, number, rupiah } from '../../lib/format';
 import type { ApiData, InventoryItem, RetailSale } from '../../types/api';
 import { Dropdown } from '../Dropdown';
-import { Button, Empty, ErrorBanner, Field, Input, PageHeader, Panel, Status, SuccessBanner } from '../ui';
+import { Button, Empty, ErrorBanner, Field, Input, Modal, PageHeader, Panel, Status, SuccessBanner } from '../ui';
 
 interface SaleLineDraft {
   key: string;
@@ -26,6 +26,8 @@ export function RetailSalesView() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
+  const [returning, setReturning] = useState<RetailSale | null>(null);
+  const [returnDraft, setReturnDraft] = useState({ saleItemId: '', quantity: '1', sellable: true, refundMethod: 'CASH' as 'CASH' | 'TRANSFER', reason: '' });
   const [form, setForm] = useState({
     customerName: '',
     customerPhone: '',
@@ -117,13 +119,17 @@ export function RetailSalesView() {
     }
   }
 
-  async function reverse(sale: RetailSale) {
-    const reason = window.prompt(`Alasan membalik ${sale.sale_number}:`);
-    if (!reason) return;
+  async function submitReturn(event: FormEvent) {
+    event.preventDefault();
+    if (!returning) return;
     setSaving(true); setError(''); setMessage('');
     try {
-      await api(`/retail-sales/${sale.id}/reverse`, { method: 'POST', body: { reason } });
-      setMessage('Penjualan dibalik dan stok dikembalikan.');
+      await api('/retail-sales/' + returning.id + '/returns', { method: 'POST', body: {
+        reason: returnDraft.reason, refundMethod: returnDraft.refundMethod,
+        items: [{ saleItemId: Number(returnDraft.saleItemId), quantity: Number(returnDraft.quantity), sellable: returnDraft.sellable }],
+      } });
+      setReturning(null);
+      setMessage('Retur parsial dan refund dicatat. Stok kembali hanya jika barang layak jual.');
       await load();
     } catch (requestError) {
       setError(errorMessage(requestError));
@@ -152,7 +158,7 @@ export function RetailSalesView() {
                 <div key={line.key} className="rounded-md border border-[#e1e0db] bg-[#fafaf8] p-3">
                   <div className="mb-2 flex items-center justify-between"><span className="text-xs font-semibold text-[#77746e]">Barang {index + 1}</span><button type="button" aria-label="Hapus baris" disabled={form.lines.length === 1} onClick={() => removeLine(line.key)} className="rounded-md p-1.5 text-red-700 hover:bg-red-50 disabled:opacity-30"><Trash2 size={14} /></button></div>
                   <div className="grid gap-3 md:grid-cols-[1.4fr_1fr_0.55fr_0.8fr] md:items-end">
-                    <Dropdown required searchable label="Barang jadi" value={line.itemId} onValueChange={(itemId) => selectItem(line.key, itemId)} placeholder="Pilih barang" options={finishedGoods.map((entry) => ({ value: String(entry.id), label: entry.name, description: `${entry.sku} · stok ${number(entry.quantity)} pcs`, keywords: [entry.color, entry.size].filter(Boolean).join(' ') }))} />
+                    <Dropdown required searchable label="Barang jadi" value={line.itemId} onValueChange={(itemId) => selectItem(line.key, itemId)} placeholder="Pilih barang" options={finishedGoods.map((entry) => ({ value: String(entry.id), label: entry.name + ' · ' + entry.color + ' · ' + entry.size, description: `${entry.sku} · stok ${number(entry.quantity)} pcs` }))} />
                     <Dropdown required label="Harga jual" value={line.priceId} onValueChange={(priceId) => updateLine(line.key, { priceId })} placeholder={item ? 'Pilih harga' : 'Pilih barang dulu'} disabled={!item} options={(item?.prices || []).map((entry) => ({ value: String(entry.id), label: entry.name, description: rupiah(entry.amount) }))} />
                     <Field label="Jumlah"><Input required type="number" min="1" max={item?.quantity || undefined} step="1" value={line.quantity} onChange={(event) => updateLine(line.key, { quantity: event.target.value })} /></Field>
                     <div><div className="text-[11px] font-semibold text-[#77746e]">Subtotal</div><div className="mt-2 h-10 rounded-md border border-[#e1e0db] bg-white px-3 py-2 text-right text-sm font-semibold tabular-nums text-[#34332f]">{price ? rupiah(lineTotal) : '—'}</div></div>
@@ -180,8 +186,18 @@ export function RetailSalesView() {
       </Panel>
 
       <Panel title="Riwayat penjualan" className="mt-5">
-        {sales.length ? <div className="divide-y divide-[#e5e5e0] border-y border-[#e5e5e0]">{sales.map((sale) => <div key={sale.id} className="px-1 py-4"><div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><div className="flex items-center gap-2"><span className="text-sm font-semibold text-[#722f3e]">{sale.sale_number}</span><Status value={sale.status} /></div><div className="mt-1 text-sm font-medium text-[#34332f]">{sale.customer_name} · {sale.customer_phone}</div><div className="text-xs text-[#77746e]">{dateTime(sale.created_at)} · {sale.payment_method === 'CASH' ? 'Tunai' : 'Transfer'}</div></div><div className="flex items-center gap-3"><div className="text-right"><div className="text-xs text-[#8b8881]">Total</div><div className="text-base font-semibold tabular-nums text-[#34332f]">{rupiah(Number(sale.total_amount))}</div></div>{sale.status === 'POSTED' && <Button variant="danger" disabled={saving} onClick={() => reverse(sale)} className="py-1.5 text-xs">Balik</Button>}</div></div><div className="mt-3 border-t border-[#ecece8] pt-3 text-xs text-[#77746e]">{sale.items.map((item) => `${item.name} × ${item.quantity} · ${item.priceName} @ ${rupiah(Number(item.unitPrice))}`).join(', ') || 'Dokumen koreksi'}</div></div>)}</div> : <Empty>Belum ada penjualan.</Empty>}
+        {sales.length ? <div className="divide-y divide-[#e5e5e0] border-y border-[#e5e5e0]">{sales.map((sale) => <div key={sale.id} className="px-1 py-4"><div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><div className="flex items-center gap-2"><span className="text-sm font-semibold text-[#722f3e]">{sale.sale_number}</span><Status value={sale.status} /></div><div className="mt-1 text-sm font-medium text-[#34332f]">{sale.customer_name} · {sale.customer_phone}</div><div className="text-xs text-[#77746e]">{dateTime(sale.created_at)} · {sale.payment_method === 'CASH' ? 'Tunai' : 'Transfer'}</div></div><div className="flex items-center gap-3"><div className="text-right"><div className="text-xs text-[#8b8881]">Omzet bersih</div><div className="text-base font-semibold tabular-nums text-[#34332f]">{rupiah(Number(sale.total_amount) - Number(sale.refunded_amount))}</div></div>{sale.items.some((item) => item.returnedQuantity < item.quantity) && <Button variant="light" disabled={saving} onClick={() => { setReturning(sale); setReturnDraft({ saleItemId: '', quantity: '1', sellable: true, refundMethod: 'CASH', reason: '' }); }} className="py-1.5 text-xs">Catat retur</Button>}</div></div><div className="mt-3 border-t border-[#ecece8] pt-3 text-xs text-[#77746e]">{sale.items.map((item) => `${item.name} × ${item.quantity} · retur ${item.returnedQuantity} · ${item.priceName} @ ${rupiah(Number(item.unitPrice))}`).join(', ')}</div>{sale.returns.length > 0 && <div className="mt-2 text-xs text-[#77746e]">{sale.returns.map((entry) => entry.returnNumber + ' · refund ' + rupiah(Number(entry.totalRefund))).join(' | ')}</div>}</div>)}</div> : <Empty>Belum ada penjualan.</Empty>}
       </Panel>
+      <Modal open={Boolean(returning)} onClose={() => setReturning(null)} title={'Retur sebagian · ' + (returning?.sale_number || '')} description="Refund memakai harga snapshot saat penjualan. Retur dapat diulang sampai jumlah terjual habis.">
+        <form onSubmit={submitReturn} className="space-y-4">
+          <Dropdown required label="Barang yang dikembalikan" value={returnDraft.saleItemId} onValueChange={(saleItemId) => setReturnDraft({ ...returnDraft, saleItemId, quantity: '1' })} options={(returning?.items || []).filter((item) => item.returnedQuantity < item.quantity).map((item) => ({ value: String(item.id), label: item.name + ' · ' + item.sku, description: 'Sisa bisa retur ' + (item.quantity - item.returnedQuantity) + ' pcs' }))} />
+          <Field label="Jumlah retur (pcs)"><Input required type="number" min="1" max={returning?.items.find((item) => String(item.id) === returnDraft.saleItemId) ? returning.items.find((item) => String(item.id) === returnDraft.saleItemId)!.quantity - returning.items.find((item) => String(item.id) === returnDraft.saleItemId)!.returnedQuantity : undefined} step="1" value={returnDraft.quantity} onChange={(event) => setReturnDraft({ ...returnDraft, quantity: event.target.value })} /></Field>
+          <Dropdown label="Kondisi barang" value={returnDraft.sellable ? 'YES' : 'NO'} onValueChange={(value) => setReturnDraft({ ...returnDraft, sellable: value === 'YES' })} options={[{ value: 'YES', label: 'Layak jual · kembali ke stok' }, { value: 'NO', label: 'Tidak layak jual · stok tidak bertambah' }]} />
+          <Dropdown label="Metode refund" value={returnDraft.refundMethod} onValueChange={(value) => setReturnDraft({ ...returnDraft, refundMethod: value as 'CASH' | 'TRANSFER' })} options={[{ value: 'CASH', label: 'Tunai' }, { value: 'TRANSFER', label: 'Transfer' }]} />
+          <Field label="Alasan retur"><Input required minLength={3} value={returnDraft.reason} onChange={(event) => setReturnDraft({ ...returnDraft, reason: event.target.value })} /></Field>
+          <Button disabled={saving}>Simpan retur & refund</Button>
+        </form>
+      </Modal>
     </>
   );
 }

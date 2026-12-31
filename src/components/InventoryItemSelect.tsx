@@ -1,6 +1,7 @@
 import { Check, ChevronDown, PackageOpen } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { number } from '../lib/format';
+import { inventoryItemName, rawMaterialColorDetail } from '../lib/item-label';
 import type { InventoryItem, ItemType } from '../types/api';
 
 const typeLabels: Record<ItemType, string> = {
@@ -63,10 +64,10 @@ export function InventoryItemSelect({
         {selected ? (
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-2">
-              <span className="truncate font-medium text-[#34332f]">{selected.name}</span>
+              <span className="truncate font-medium text-[#34332f]">{inventoryItemName(selected)}</span>
               <span className="shrink-0 rounded bg-[#eeeee9] px-1.5 py-0.5 text-[10px] font-medium text-[#6f6d67]">{typeLabels[selected.item_type]}</span>
             </span>
-            <span className="mt-0.5 block text-xs text-[#8b8881]">{selected.sku} · stok {number(selected.quantity)} {selected.base_unit}</span>
+            <span className="mt-0.5 block text-xs text-[#8b8881]">{[selected.item_type === 'RAW_MATERIAL' ? rawMaterialColorDetail(selected.color) : null, selected.sku, `stok ${number(selected.quantity)} ${selected.base_unit}`].filter(Boolean).join(' · ')}</span>
           </span>
         ) : (
           <span className="text-[#aaa097]">{placeholder}</span>
@@ -91,7 +92,7 @@ export function InventoryItemSelect({
                     className={`flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-[#f7f7f4] ${active ? 'bg-[#f3e8eb]' : ''}`}
                   >
                     <PackageOpen size={16} className="shrink-0 text-[#85827b]" />
-                    <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-[#34332f]">{item.name}</span><span className="mt-0.5 block text-xs text-[#8b8881]">{item.sku} · stok {number(item.quantity)} {item.base_unit}</span></span>
+                    <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-[#34332f]">{inventoryItemName(item)}</span><span className="mt-0.5 block text-xs text-[#8b8881]">{[item.item_type === 'RAW_MATERIAL' ? rawMaterialColorDetail(item.color) : null, item.sku, `stok ${number(item.quantity)} ${item.base_unit}`].filter(Boolean).join(' · ')}</span></span>
                     {active && <Check size={16} className="shrink-0 text-[#722f3e]" />}
                   </button>
                 );

@@ -1,98 +1,113 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { api, errorMessage } from '../../lib/api';
-import { number, shortDate, today } from '../../lib/format';
-import type { ApiData, CuttingBatch, InventoryItem } from '../../types/api';
+import { number, rupiah, shortDate, today } from '../../lib/format';
+import { inventoryItemName } from '../../lib/item-label';
+import type { ApiData, CuttingBatch, InventoryItem, ProductModel, Tailor } from '../../types/api';
 import { DatePicker } from '../DatePicker';
 import { Dropdown } from '../Dropdown';
-import { Button, Empty, ErrorBanner, Field, Input, PageHeader, Panel, Status, SuccessBanner } from '../ui';
+import { Button, Empty, ErrorBanner, Field, Input, Modal, PageHeader, Panel, Status, SuccessBanner } from '../ui';
+
+const newForm = () => ({ cuttingDate: today(), partnerId: '', rawItemId: '', finishedItemId: '', issuedQuantity: '', targetQuantity: '', wageRateId: '', deadline: '', notes: '' });
+const newReceipt = () => ({ acceptedQuantity: '0', rejectedQuantity: '0', returnedQuantity: '0', wasteQuantity: '0', rejectionReason: '', notes: '' });
 
 export function CuttingView() {
   const [items, setItems] = useState<InventoryItem[]>([]);
+  const [partners, setPartners] = useState<Tailor[]>([]);
+  const [models, setModels] = useState<ProductModel[]>([]);
   const [batches, setBatches] = useState<CuttingBatch[]>([]);
+  const [form, setForm] = useState(newForm());
+  const [receiving, setReceiving] = useState<CuttingBatch | null>(null);
+  const [receipt, setReceipt] = useState(newReceipt());
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({ cuttingDate: today(), cutterName: '', materialId: '', issued: '', embodied: '', returned: '0', waste: '0', finishedItemId: '', bundleQuantity: '', notes: '' });
-  const rawMaterials = useMemo(() => items.filter((item) => item.item_type === 'RAW_MATERIAL'), [items]);
-  const finishedGoods = useMemo(() => items.filter((item) => item.item_type === 'FINISHED_GOOD'), [items]);
+  const raw = useMemo(() => items.filter((item) => item.item_type === 'RAW_MATERIAL'), [items]);
+  const selectedRaw = raw.find((item) => String(item.id) === form.rawItemId);
+  const variants = items.filter((item) => item.item_type === 'FINISHED_GOOD' && item.color_id === selectedRaw?.color_id);
+  const selectedVariant = variants.find((item) => String(item.id) === form.finishedItemId);
+  const selectedModel = models.find((entry) => String(entry.id) === String(selectedVariant?.product_model_id));
+  const rates = selectedModel?.wage_rates.filter((rate) => rate.stage === 'CUTTING') || [];
 
   async function load() {
-    setError('');
     try {
-      const [itemResult, batchResult] = await Promise.all([
-        api<ApiData<InventoryItem[]>>('/items'),
-        api<ApiData<CuttingBatch[]>>('/cutting-batches'),
+      const [itemData, partnerData, modelData, batchData] = await Promise.all([
+        api<ApiData<InventoryItem[]>>('/items'), api<ApiData<Tailor[]>>('/tailors'),
+        api<ApiData<ProductModel[]>>('/product-models'), api<ApiData<CuttingBatch[]>>('/cutting-batches'),
       ]);
-      setItems(itemResult.data);
-      setBatches(batchResult.data);
-    } catch (requestError) { setError(errorMessage(requestError)); }
+      setItems(itemData.data); setPartners(partnerData.data); setModels(modelData.data); setBatches(batchData.data);
+    } catch (cause) { setError(errorMessage(cause)); }
   }
-
   useEffect(() => { void load(); }, []);
 
   async function submit(event: FormEvent) {
     event.preventDefault(); setSaving(true); setError(''); setMessage('');
     try {
-      await api('/cutting-batches', {
-        method: 'POST',
-        body: {
-          cuttingDate: form.cuttingDate,
-          cutterName: form.cutterName,
-          notes: form.notes,
-          materials: [{ itemId: Number(form.materialId), issuedQuantity: Number(form.issued), embodiedQuantity: Number(form.embodied), returnedQuantity: Number(form.returned), wasteQuantity: Number(form.waste) }],
-          bundles: [{ finishedItemId: Number(form.finishedItemId), quantity: Number(form.bundleQuantity) }],
-        },
-      });
-      setForm({ cuttingDate: today(), cutterName: '', materialId: '', issued: '', embodied: '', returned: '0', waste: '0', finishedItemId: '', bundleQuantity: '', notes: '' });
-      setMessage('Cutting berhasil dicatat dan cuttingan siap dialokasikan ke penjahit.');
-      await load();
-    } catch (requestError) { setError(errorMessage(requestError)); }
-    finally { setSaving(false); }
+      await api('/cutting-batches', { method: 'POST', body: { ...form,
+        partnerId: Number(form.partnerId), rawItemId: Number(form.rawItemId), finishedItemId: Number(form.finishedItemId),
+        issuedQuantity: Number(form.issuedQuantity), targetQuantity: Number(form.targetQuantity), wageRateId: Number(form.wageRateId),
+        deadline: form.deadline || undefined } });
+      setForm(newForm()); setMessage('Bahan diserahkan ke pemotong. Cuttingan tersedia setelah hasil diterima admin.'); await load();
+    } catch (cause) { setError(errorMessage(cause)); } finally { setSaving(false); }
   }
-
-  async function reverse(batch: CuttingBatch) {
-    const reason = window.prompt('Alasan membalik cutting (minimal 3 karakter):');
-    if (!reason) return;
+  async function submitReceipt(event: FormEvent) {
+    event.preventDefault(); if (!receiving) return;
     setSaving(true); setError(''); setMessage('');
     try {
-      await api(`/cutting-batches/${batch.id}/reverse`, { method: 'POST', body: { reason } });
-      setMessage('Cutting berhasil dibalik dan stok bahan dikembalikan.');
-      await load();
-    } catch (requestError) { setError(errorMessage(requestError)); }
-    finally { setSaving(false); }
+      await api('/cutting-batches/' + receiving.id + '/receipts', { method: 'POST', body: {
+        ...receipt, acceptedQuantity: Number(receipt.acceptedQuantity), rejectedQuantity: Number(receipt.rejectedQuantity),
+        returnedQuantity: Number(receipt.returnedQuantity), wasteQuantity: Number(receipt.wasteQuantity),
+      } });
+      setReceiving(null); setReceipt(newReceipt()); setMessage('Penerimaan cutting dicatat. Upah terbentuk hanya dari pcs diterima.'); await load();
+    } catch (cause) { setError(errorMessage(cause)); } finally { setSaving(false); }
   }
-
-  const balance = Number(form.embodied || 0) + Number(form.returned || 0) + Number(form.waste || 0);
-  const selectedMaterial = rawMaterials.find((item) => String(item.id) === form.materialId);
-  const balanced = Math.abs(Number(form.issued || 0) - balance) < 0.0005;
-
-  return (
-    <>
-      <PageHeader title="Cutting" description="Catat bahan yang dipotong, sisa yang kembali ke gudang, waste, dan jumlah cuttingan yang siap diberikan ke penjahit." />
-      {error && <ErrorBanner message={error} />}{message && <SuccessBanner message={message} />}
-      <Panel title="Catat cutting baru">
-        <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="sm:col-span-2 lg:col-span-4"><h3 className="text-sm font-semibold text-[#34332f]">1. Sumber cutting</h3></div>
-          <DatePicker required label="Tanggal" value={form.cuttingDate} onValueChange={(cuttingDate) => setForm({ ...form, cuttingDate })} />
-          <Field label="Nama pemotong"><Input value={form.cutterName} onChange={(event) => setForm({ ...form, cutterName: event.target.value })} /></Field>
-          <Dropdown required searchable label="Bahan mentah" value={form.materialId} onValueChange={(materialId) => setForm({ ...form, materialId })} placeholder="Pilih bahan" options={rawMaterials.map((item) => ({ value: String(item.id), label: item.name, description: `${item.sku} · stok ${number(item.quantity)} ${item.base_unit}` }))} />
-          <div className="sm:col-span-2 lg:col-span-4 border-t border-[#e2e1dc] pt-4"><h3 className="text-sm font-semibold text-[#34332f]">2. Keseimbangan bahan</h3><p className="mt-1 text-xs text-[#77746e]">Bahan keluar harus sama dengan bahan dalam cuttingan + sisa kembali + waste.</p></div>
-          <Field label={`Bahan keluar${selectedMaterial ? ` (${selectedMaterial.base_unit})` : ''}`}><Input required type="number" min="0.001" step="0.001" value={form.issued} onChange={(event) => setForm({ ...form, issued: event.target.value })} /></Field>
-          <Field label="Masuk ke cuttingan"><Input required type="number" min="0" step="0.001" value={form.embodied} onChange={(event) => setForm({ ...form, embodied: event.target.value })} /></Field>
-          <Field label="Sisa kembali"><Input required type="number" min="0" step="0.001" value={form.returned} onChange={(event) => setForm({ ...form, returned: event.target.value })} /></Field>
-          <Field label="Waste / perca"><Input required type="number" min="0" step="0.001" value={form.waste} onChange={(event) => setForm({ ...form, waste: event.target.value })} /></Field>
-          <div className={`sm:col-span-2 lg:col-span-4 flex flex-col gap-2 rounded-md border px-4 py-3 sm:flex-row sm:items-center sm:justify-between ${balanced ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-800'}`}><div><div className="text-xs font-semibold">{balanced ? 'Bahan seimbang' : 'Rincian belum seimbang'}</div><div className="mt-0.5 text-xs opacity-75">Keluar harus sama persis dengan seluruh rincian.</div></div><div className="text-base font-semibold tabular-nums">{number(Number(form.issued || 0))} = {number(balance)}</div></div>
-          <div className="sm:col-span-2 lg:col-span-4 border-t border-[#e2e1dc] pt-4"><h3 className="text-sm font-semibold text-[#34332f]">3. Cuttingan yang dihasilkan</h3><p className="mt-1 text-xs text-[#77746e]">Pilih produk tujuan cuttingan. Tahap ini belum menambah stok barang jadi.</p></div>
-          <Dropdown required searchable label="Akan dijahit menjadi" value={form.finishedItemId} onValueChange={(finishedItemId) => setForm({ ...form, finishedItemId })} placeholder="Pilih produk tujuan" options={finishedGoods.map((item) => ({ value: String(item.id), label: item.name, description: [item.sku, item.color, item.size].filter(Boolean).join(' · ') }))} />
-          <Field label="Jumlah cuttingan (pcs)"><Input required type="number" min="1" step="1" value={form.bundleQuantity} onChange={(event) => setForm({ ...form, bundleQuantity: event.target.value })} /></Field>
-          <Field label="Catatan"><Input value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} /></Field>
-          <div className="flex items-end"><Button disabled={saving || !balanced} className="w-full">Simpan cutting</Button></div>
-        </form>
-      </Panel>
-
-      <Panel title="Riwayat cutting" className="mt-5">
-        {batches.length ? <div className="divide-y divide-[#e5e5e0] border-y border-[#e5e5e0]">{batches.map((batch) => <div key={batch.id} className="px-1 py-4"><div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><div className="flex items-center gap-2"><span className="text-sm font-semibold text-[#34332f]">{batch.batch_number}</span><Status value={batch.status} /></div><div className="mt-1 text-xs text-[#77746e]">{shortDate(batch.cutting_date)} · Pemotong: {batch.cutter_name || '—'}</div></div>{batch.status === 'POSTED' && <Button variant="danger" disabled={saving} onClick={() => reverse(batch)} className="py-1.5 text-xs">Balik cutting</Button>}</div><div className="mt-3 divide-y divide-[#ecece8] rounded-md border border-[#e5e5e0]">{batch.bundles.map((bundle) => <div key={bundle.id} className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm"><div><span className="text-xs text-[#8b8881]">Cuttingan untuk</span><div className="font-medium text-[#34332f]">{bundle.itemName}</div></div><div className="text-right text-xs text-[#77746e]">Tersedia <b className="font-semibold text-[#52644d]">{bundle.quantityAvailable}</b> dari {bundle.quantityTotal} pcs</div></div>)}</div></div>)}</div> : <Empty>Belum ada cutting.</Empty>}
-      </Panel>
-    </>
-  );
+  async function close(batch: CuttingBatch) {
+    const reason = window.prompt('Alasan menutup penugasan cutting:');
+    if (!reason) return;
+    setSaving(true); setError(''); setMessage('');
+    try { await api('/cutting-batches/' + batch.id + '/close', { method: 'POST', body: { reason } }); setMessage('Penugasan ditutup.'); await load(); }
+    catch (cause) { setError(errorMessage(cause)); } finally { setSaving(false); }
+  }
+  function selectVariant(value: string) {
+    const variant = variants.find((entry) => String(entry.id) === value);
+    const model = models.find((entry) => String(entry.id) === String(variant?.product_model_id));
+    const rate = model?.wage_rates.find((entry) => entry.stage === 'CUTTING' && entry.isDefault);
+    setForm({ ...form, finishedItemId: value, wageRateId: rate ? String(rate.id) : '' });
+  }
+  return <>
+    <PageHeader title="Cutting" description="Serahkan satu bahan untuk satu model, warna, dan ukuran. Hasil diterima bertahap sebelum tersedia sebagai cuttingan." />
+    {error && <ErrorBanner message={error} />}{message && <SuccessBanner message={message} />}
+    <Panel title="Buat penugasan cutting"><form onSubmit={submit} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <DatePicker required label="Tanggal diserahkan" value={form.cuttingDate} onValueChange={(cuttingDate) => setForm({ ...form, cuttingDate })} />
+      <Dropdown required searchable label="Pemotong" value={form.partnerId} onValueChange={(partnerId) => setForm({ ...form, partnerId })} options={partners.map((entry) => ({ value: String(entry.id), label: entry.name }))} placeholder="Pilih mitra" />
+      <Dropdown required searchable label="Bahan" value={form.rawItemId} onValueChange={(rawItemId) => setForm({ ...form, rawItemId, finishedItemId: '', wageRateId: '' })} options={raw.map((entry) => ({ value: String(entry.id), label: inventoryItemName(entry), description: entry.sku + ' · stok ' + number(entry.quantity) + ' ' + entry.base_unit }))} placeholder="Pilih bahan" />
+      <Field label={'Jumlah bahan' + (selectedRaw ? ' (' + selectedRaw.base_unit + ')' : '')}><Input required type="number" min="0.001" step="0.001" value={form.issuedQuantity} onChange={(event) => setForm({ ...form, issuedQuantity: event.target.value })} /></Field>
+      <Dropdown required searchable label="Hasil untuk varian" value={form.finishedItemId} onValueChange={selectVariant} options={variants.map((entry) => ({ value: String(entry.id), label: entry.name + ' · ' + entry.color + ' · ' + entry.size, description: entry.sku }))} placeholder={selectedRaw ? 'Pilih varian sewarna' : 'Pilih bahan dulu'} />
+      <Field label="Target hasil (pcs)"><Input required type="number" min="1" step="1" value={form.targetQuantity} onChange={(event) => setForm({ ...form, targetQuantity: event.target.value })} /></Field>
+      <Dropdown required label="Tarif cutting" value={form.wageRateId} onValueChange={(wageRateId) => setForm({ ...form, wageRateId })} options={rates.map((rate) => ({ value: String(rate.id), label: rate.name + ' · ' + rupiah(rate.amount) + '/pcs' }))} placeholder="Pilih tarif" />
+      <DatePicker label="Tenggat pemotong (opsional)" value={form.deadline} onValueChange={(deadline) => setForm({ ...form, deadline })} min={form.cuttingDate} />
+      <Field label="Catatan"><Input value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} /></Field>
+      <div className="flex items-end"><Button disabled={saving || !form.wageRateId}>Buat penugasan</Button></div>
+    </form></Panel>
+    <Panel title={'Penugasan cutting · ' + batches.length} className="mt-5">
+      {batches.length ? <div className="divide-y divide-[#e5e5e0]">{batches.map((batch) => <div key={batch.id} className="py-4">
+        <div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex items-center gap-2 text-sm font-semibold">{batch.batch_number}<Status value={batch.status} /></div>
+          <div className="mt-1 text-xs text-[#77746e]">{shortDate(batch.cutting_date)} · {batch.partner_name} · {batch.raw_item_name} ({batch.color}) → {batch.finished_item_name} / {batch.size}</div>
+          <div className="mt-1 text-xs text-[#77746e]">Bahan {number(Number(batch.issued_quantity))} {batch.raw_unit} · kembali {number(Number(batch.returned_quantity))} · waste {number(Number(batch.waste_quantity))}</div>
+          <div className="mt-1 text-sm">Diterima <b>{batch.accepted_quantity}</b> / {batch.target_quantity} pcs · Ditolak {batch.rejected_quantity} · Upah {rupiah(Number(batch.accepted_quantity) * Number(batch.piece_rate))}</div></div>
+          {batch.status === 'OPEN' && <div className="flex gap-2"><Button onClick={() => { setReceiving(batch); setReceipt(newReceipt()); }} disabled={saving}>Terima hasil</Button><Button variant="light" onClick={() => void close(batch)} disabled={saving}>Tutup</Button></div>}
+        </div>
+      </div>)}</div> : <Empty>Belum ada penugasan cutting.</Empty>}
+    </Panel>
+    <Modal open={Boolean(receiving)} onClose={() => setReceiving(null)} title={'Terima hasil · ' + (receiving?.batch_number || '')} description="Sisa bahan dan waste dapat dicatat pada setiap penerimaan. Hasil ditolak hanya dicatat alasannya.">
+      <form onSubmit={submitReceipt} className="grid gap-4 sm:grid-cols-2">
+        <Field label="Cuttingan diterima (pcs)"><Input required type="number" min="0" step="1" value={receipt.acceptedQuantity} onChange={(event) => setReceipt({ ...receipt, acceptedQuantity: event.target.value })} /></Field>
+        <Field label="Ditolak (pcs)"><Input required type="number" min="0" step="1" value={receipt.rejectedQuantity} onChange={(event) => setReceipt({ ...receipt, rejectedQuantity: event.target.value })} /></Field>
+        <Field label={'Sisa bahan kembali' + (receiving ? ' (' + receiving.raw_unit + ')' : '')}><Input required type="number" min="0" step="0.001" value={receipt.returnedQuantity} onChange={(event) => setReceipt({ ...receipt, returnedQuantity: event.target.value })} /></Field>
+        <Field label={'Waste' + (receiving ? ' (' + receiving.raw_unit + ')' : '')}><Input required type="number" min="0" step="0.001" value={receipt.wasteQuantity} onChange={(event) => setReceipt({ ...receipt, wasteQuantity: event.target.value })} /></Field>
+        {Number(receipt.rejectedQuantity) > 0 && <div className="sm:col-span-2"><Field label="Alasan ditolak"><Input required value={receipt.rejectionReason} onChange={(event) => setReceipt({ ...receipt, rejectionReason: event.target.value })} /></Field></div>}
+        <div className="sm:col-span-2"><Field label="Catatan"><Input value={receipt.notes} onChange={(event) => setReceipt({ ...receipt, notes: event.target.value })} /></Field></div>
+        <div className="sm:col-span-2"><Button disabled={saving}>Simpan penerimaan</Button></div>
+      </form>
+    </Modal>
+  </>;
 }

@@ -193,6 +193,17 @@
   .no-print {
     display: none !important;
   }
+  .spk-print {
+    display: block !important;
+    color: #252421;
+    background: #ffffff !important;
+    font-family: Arial, sans-serif;
+  }
+  .spk-print th,
+  .spk-print td {
+    padding: 2mm 1mm;
+    border-bottom: 1px solid #e5e5e0;
+  }
   .print-area {
     box-shadow: none !important;
     border: none !important;
